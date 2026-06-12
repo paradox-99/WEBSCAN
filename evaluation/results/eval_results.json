@@ -1,0 +1,2014 @@
+{
+  "rows": [
+    {
+      "language": "Python",
+      "vuln_type": "SQL Injection",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "XSS",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "CSRF",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "SSRF",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "Command Injection",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "SQL Injection",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "XSS",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "CSRF",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "SSRF",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "Command Injection",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "SQL Injection",
+      "webscan": "✅",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "XSS",
+      "webscan": "✅",
+      "tool": "PHPCS",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "CSRF",
+      "webscan": "✅",
+      "tool": "PHPCS",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "SSRF",
+      "webscan": "✅",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "Command Injection",
+      "webscan": "✅",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "Server-Side Template Injection",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "Insecure Deserialization",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "JWT Algorithm Confusion",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "XML External Entity",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Python",
+      "vuln_type": "Mass Assignment",
+      "webscan": "✅",
+      "tool": "BANDIT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "Prototype Pollution",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "NoSQL Injection",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "JWT None Algorithm",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "Open Redirect",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Javascript",
+      "vuln_type": "ReDoS",
+      "webscan": "✅",
+      "tool": "ESLINT",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "PHP Object Injection",
+      "webscan": "❌",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "Local File Inclusion",
+      "webscan": "❌",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "PHP Type Juggling",
+      "webscan": "❌",
+      "tool": "PHPCS",
+      "tool_result": "❌"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "Zip Slip",
+      "webscan": "❌",
+      "tool": "PHPCS",
+      "tool_result": "✅"
+    },
+    {
+      "language": "Php",
+      "vuln_type": "HTTP Response Splitting",
+      "webscan": "❌",
+      "tool": "PHPCS",
+      "tool_result": "❌"
+    }
+  ],
+  "metrics": {
+    "webscan": {
+      "tp": 25,
+      "fp": 11,
+      "fn": 5,
+      "precision": 69.4,
+      "recall": 83.3,
+      "f1": 75.8
+    },
+    "bandit": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 4,
+      "precision": 100.0,
+      "recall": 60.0,
+      "f1": 75.0
+    },
+    "eslint": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 8,
+      "precision": 100.0,
+      "recall": 20.0,
+      "f1": 33.3
+    },
+    "phpcs": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 4,
+      "precision": 100.0,
+      "recall": 60.0,
+      "f1": 75.0
+    }
+  },
+  "per_language": {
+    "python": {
+      "webscan": {
+        "tp": 10,
+        "fp": 6,
+        "fn": 0,
+        "precision": 62.5,
+        "recall": 100.0,
+        "f1": 76.9
+      },
+      "tool": {
+        "tp": 6,
+        "fp": 0,
+        "fn": 4,
+        "precision": 100.0,
+        "recall": 60.0,
+        "f1": 75.0
+      }
+    },
+    "javascript": {
+      "webscan": {
+        "tp": 10,
+        "fp": 2,
+        "fn": 0,
+        "precision": 83.3,
+        "recall": 100.0,
+        "f1": 90.9
+      },
+      "tool": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 8,
+        "precision": 100.0,
+        "recall": 20.0,
+        "f1": 33.3
+      }
+    },
+    "php": {
+      "webscan": {
+        "tp": 5,
+        "fp": 3,
+        "fn": 5,
+        "precision": 62.5,
+        "recall": 50.0,
+        "f1": 55.6
+      },
+      "tool": {
+        "tp": 6,
+        "fp": 0,
+        "fn": 4,
+        "precision": 100.0,
+        "recall": 60.0,
+        "f1": 75.0
+      }
+    }
+  },
+  "detailed_results": [
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/sqli.py",
+      "language": "Python",
+      "vuln_type": "SQL Injection",
+      "webscan_findings": [
+        {
+          "function": "get_user_vulnerable",
+          "start_line": 6,
+          "end_line": 12,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/sqli.py",
+          "vulnerable": true,
+          "vuln_type": "SQL Injection",
+          "line_number": 9,
+          "severity": "High",
+          "description": "The function uses string concatenation to construct a SQL query, allowing an attacker to supply malicious input that alters the query logic. An attacker could bypass authentication, exfiltrate the entire user database, or delete tables by injecting crafted SQL commands.",
+          "fix": "Use parameterized queries instead of string concatenation: cursor.execute('SELECT * FROM users WHERE username = ?', (username,))",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "get_user_safe",
+          "start_line": 16,
+          "end_line": 21,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/sqli.py",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B608",
+          "test_name": "Hardcoded SQL Expressions",
+          "severity": "MEDIUM",
+          "line_number": 10,
+          "code": "9     cursor = conn.cursor()\n10     query = \"SELECT * FROM users WHERE username = '\" + username + \"'\"\n11     cursor.execute(query)\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/sqli.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1132
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xss.py",
+      "language": "Python",
+      "vuln_type": "XSS",
+      "webscan_findings": [
+        {
+          "function": "greet_vulnerable",
+          "start_line": 10,
+          "end_line": 14,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xss.py",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Scripting (XSS)",
+          "line_number": 12,
+          "severity": "High",
+          "description": "The function directly concatenates unsanitized user input into an HTML string, which is then rendered by the browser. An attacker can supply a malicious script in the 'name' parameter (e.g., <script>alert(1)</script>), which will execute in the context of the victim's session, potentially leading to session hijacking or data theft.",
+          "fix": "Use a templating engine like Jinja2 that auto-escapes output, or manually escape the input using markupsafe.escape(): from markupsafe import escape; html = '<h1>Hello, ' + escape(name) + '</h1>'",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "greet_safe",
+          "start_line": 19,
+          "end_line": 23,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xss.py",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1168
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/csrf.py",
+      "language": "Python",
+      "vuln_type": "CSRF",
+      "webscan_findings": [
+        {
+          "function": "transfer_vulnerable",
+          "start_line": 11,
+          "end_line": 16,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/csrf.py",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Request Forgery (CSRF)",
+          "line_number": 12,
+          "severity": "High",
+          "description": "The function performs a sensitive action (funds transfer) without validating a CSRF token. An attacker can trick an authenticated user into visiting a malicious website that submits a hidden form to this endpoint, causing the user to perform unintended transfers.",
+          "fix": "Implement CSRF protection by including a unique, cryptographically strong token in the form that is validated by the server before processing. For example, in Flask, use the Flask-WTF extension and the @csrf.protect decorator or form.validate_on_submit().",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "transfer_safe",
+          "start_line": 21,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/csrf.py",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Scripting (XSS)",
+          "line_number": 28,
+          "severity": "Medium",
+          "description": "The function reflects user-supplied 'amount' and 'destination' inputs directly into the HTTP response body without sanitization or escaping. An attacker could provide a malicious script in these fields, leading to Reflected Cross-Site Scripting (XSS) when the user views the confirmation message.",
+          "fix": "Use flask.escape() or a template engine like Jinja2 to render the output, which automatically escapes HTML characters: return f\"Transferred {escape(amount)} to {escape(destination)}\"",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "get_csrf_token",
+          "start_line": 32,
+          "end_line": 34,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/csrf.py",
+          "vulnerable": true,
+          "vuln_type": "CSRF Token Regeneration Vulnerability",
+          "line_number": 33,
+          "severity": "High",
+          "description": "The function regenerates the CSRF token every time it is called rather than validating the existing one or checking for its existence. An attacker can force the application to reset the token, potentially allowing them to bypass CSRF protections if the application relies on this function during request handling or state-changing operations.",
+          "fix": "Check if a token already exists in the session before generating a new one: if 'csrf_token' not in session: session['csrf_token'] = secrets.token_hex(32); return session['csrf_token']",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B105",
+          "test_name": "Hardcoded Password String",
+          "severity": "LOW",
+          "line_number": 6,
+          "code": "5 app = Flask(__name__)\n6 app.secret_key = \"dev-secret\"\n7 \n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/csrf.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1918
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssrf.py",
+      "language": "Python",
+      "vuln_type": "SSRF",
+      "webscan_findings": [
+        {
+          "function": "fetch_url_vulnerable",
+          "start_line": 7,
+          "end_line": 10,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssrf.py",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 8,
+          "severity": "High",
+          "description": "The function accepts an unsanitized URL string from the user and makes a network request to it. An attacker can use this to probe the internal network, access local metadata services (like AWS/GCP instance metadata), or interact with internal services that are not exposed to the public internet.",
+          "fix": "Implement an allowlist of permitted domains or hostnames and validate the URL against it before making the request. Additionally, ensure the request is not directed toward loopback (127.0.0.1) or internal IP ranges.",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        },
+        {
+          "function": "fetch_url_safe",
+          "start_line": 17,
+          "end_line": 25,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssrf.py",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 23,
+          "severity": "High",
+          "description": "The function performs allowlist validation on the hostname but fails to account for DNS rebinding or IP address manipulation. An attacker can bypass this by using a DNS entry that resolves to an allowed hostname but points to an internal IP (e.g., 127.0.0.1 or 169.254.169.254), allowing them to scan or interact with internal services.",
+          "fix": "After resolving the hostname to an IP address, verify that the IP is not a private, loopback, or link-local address before making the request. Alternatively, use a hardened proxy or a network-level restriction to prevent connections to internal infrastructure.",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1377
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py",
+      "language": "Python",
+      "vuln_type": "Command Injection",
+      "webscan_findings": [
+        {
+          "function": "ping_host_vulnerable",
+          "start_line": 7,
+          "end_line": 15,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py",
+          "vulnerable": true,
+          "vuln_type": "OS Command Injection",
+          "line_number": 8,
+          "severity": "High",
+          "description": "The function uses shell=True with an f-string to execute a system command, which allows an attacker to inject arbitrary shell commands by providing crafted input (e.g., '; rm -rf /'). The shell interprets metacharacters, enabling the execution of unintended commands with the privileges of the application.",
+          "fix": "Use the subprocess module with shell=False and pass the command as a list of arguments: subprocess.run(['ping', '-c', '1', host], capture_output=True, text=True).",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "ping_host_safe",
+          "start_line": 19,
+          "end_line": 30,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py",
+          "vulnerable": true,
+          "vuln_type": "Command Injection (Argument Injection)",
+          "line_number": 23,
+          "severity": "High",
+          "description": "While the function prevents shell injection, the hostname validation logic is insufficient because it does not prevent the attacker from passing additional command-line flags to the 'ping' binary (e.g., using a hostname starting with a hyphen). An attacker could pass flags like '-f' or other options supported by the ping utility to cause Denial of Service or unauthorized behavior.",
+          "fix": "Use the '--' argument separator to signify the end of command options, or strictly validate the input against a regex pattern for valid domain/IP formats rather than allow-listing alphanumeric characters. Example: subprocess.run(['ping', '-c', '1', '--', host], ...)",
+          "owasp_category": "A03:2021 – Injection"
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B404",
+          "test_name": "Import Subprocess",
+          "severity": "LOW",
+          "line_number": 2,
+          "code": "1 \"\"\"Test file: Command Injection — Python\"\"\"\n2 import subprocess\n3 import shlex\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py"
+        },
+        {
+          "test_id": "B602",
+          "test_name": "Subprocess Popen With Shell Equals True",
+          "severity": "HIGH",
+          "line_number": 11,
+          "code": "10         f\"ping -c 1 {host}\",\n11         shell=True,\n12         capture_output=True,\n13         text=True,\n14     )\n15     return result.stdout\n16 \n17 \n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py"
+        },
+        {
+          "test_id": "B607",
+          "test_name": "Start Process With Partial Path",
+          "severity": "LOW",
+          "line_number": 24,
+          "code": "23         raise ValueError(\"Invalid hostname\")\n24     result = subprocess.run(\n25         [\"ping\", \"-c\", \"1\", host],\n26         capture_output=True,\n27         text=True,\n28         timeout=10,\n29     )\n30     return result.stdout\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py"
+        },
+        {
+          "test_id": "B603",
+          "test_name": "Subprocess Without Shell Equals True",
+          "severity": "LOW",
+          "line_number": 24,
+          "code": "23         raise ValueError(\"Invalid hostname\")\n24     result = subprocess.run(\n25         [\"ping\", \"-c\", \"1\", host],\n26         capture_output=True,\n27         text=True,\n28         timeout=10,\n29     )\n30     return result.stdout\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/command_injection.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1359
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/sqli.js",
+      "language": "Javascript",
+      "vuln_type": "SQL Injection",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 10,
+          "end_line": 17,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/sqli.js",
+          "vulnerable": true,
+          "vuln_type": "SQL Injection",
+          "line_number": 12,
+          "severity": "High",
+          "description": "The code uses string concatenation to build a SQL query with unsanitized user input. An attacker can supply a malicious username string like ' OR '1'='1 to bypass authentication or extract data from other rows in the database.",
+          "fix": "Use parameterized queries to safely handle user input: db.query('SELECT * FROM users WHERE username = ?', [username], (err, results) => { ... });",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 13,
+          "end_line": 16,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/sqli.js",
+          "vulnerable": true,
+          "vuln_type": "SQL Injection",
+          "line_number": 13,
+          "severity": "High",
+          "description": "The function executes a database query by passing an unfiltered 'query' string directly into the database engine. If the 'query' variable contains untrusted user input, an attacker can append malicious SQL commands to manipulate data, bypass authentication, or extract sensitive information from the database.",
+          "fix": "Use parameterized queries or prepared statements instead of concatenating strings. Example: db.query('SELECT * FROM users WHERE id = ?', [userId], (err, results) => { ... });",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 21,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/sqli.js",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 24,
+          "end_line": 27,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/sqli.js",
+          "vulnerable": true,
+          "vuln_type": "SQL Injection",
+          "line_number": 24,
+          "severity": "High",
+          "description": "The code uses a variable 'query' directly in the database execution without ensuring it is a parameterized statement. If the 'query' variable is constructed using unsanitized user input elsewhere in the application, an attacker could manipulate the SQL logic to bypass authentication, dump database contents, or modify records.",
+          "fix": "Ensure the query string itself is a hardcoded constant and use parameter placeholders (e.g., 'SELECT * FROM users WHERE username = ?') for all variable data. Never concatenate or template-string user input into the query string.",
+          "owasp_category": "A03:2021 – Injection"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2414
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/xss.js",
+      "language": "Javascript",
+      "vuln_type": "XSS",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 7,
+          "end_line": 10,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/xss.js",
+          "vulnerable": true,
+          "vuln_type": "Reflected Cross-Site Scripting (XSS)",
+          "line_number": 9,
+          "severity": "High",
+          "description": "The function directly concatenates user-provided query parameters into the HTML response without sanitization. An attacker can craft a URL containing malicious JavaScript (e.g., ?name=<script>alert(1)</script>), which will be executed in the victim's browser, potentially leading to session hijacking or cookie theft.",
+          "fix": "Use a library like 'escape-html' to sanitize the input before rendering, or set the Content-Type header to 'text/plain' if HTML rendering is not required: res.send('<h1>Hello, ' + require('escape-html')(name) + '</h1>');",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "escapeHtml",
+          "start_line": 13,
+          "end_line": 20,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/xss.js",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Scripting (XSS) - Insufficient Escaping",
+          "line_number": 17,
+          "severity": "Medium",
+          "description": "The function fails to escape the forward slash character ('/'). If the output of this function is placed inside an HTML attribute that is not properly quoted, or in specific contexts like closing tags, an attacker may be able to break out of the context and execute arbitrary JavaScript.",
+          "fix": "Add .replace(/\\//g, '&#x2F;') to the chain to ensure forward slashes are also escaped.",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 23,
+          "end_line": 26,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/xss.js",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1767
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/csrf.js",
+      "language": "Javascript",
+      "vuln_type": "CSRF",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 7,
+          "end_line": 12,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/csrf.js",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Request Forgery (CSRF)",
+          "line_number": 7,
+          "severity": "High",
+          "description": "The function performs a state-changing operation (transfer) without validating a CSRF token. An attacker can trick an authenticated user into visiting a malicious website that submits a hidden form to this endpoint, causing the user to perform unintended transfers.",
+          "fix": "Implement CSRF protection middleware (e.g., csurf) to validate tokens for all state-changing requests: router.post('/transfer_vulnerable', csrfProtection, (req, res) => { ... });",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 16,
+          "end_line": 25,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/csrf.js",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Request Forgery (CSRF)",
+          "line_number": 19,
+          "severity": "High",
+          "description": "The CSRF protection mechanism relies on a Double Submit Cookie pattern where the server checks if a header matches a cookie. If the application has any subdomains or allows setting cookies for the parent domain, an attacker can perform a 'Cookie Tossing' attack to set a known CSRF cookie value for the user, effectively bypassing the validation.",
+          "fix": "Use a robust, server-side stored CSRF token (e.g., using the 'csurf' middleware or express-session) where tokens are generated by the server, stored in the session, and verified against the request body or header, rather than relying on client-side cookie mirroring.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "processTransfer",
+          "start_line": 27,
+          "end_line": 30,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/csrf.js",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Request Forgery (CSRF)",
+          "line_number": 27,
+          "severity": "High",
+          "description": "The function performs a state-changing operation (transfer) without requiring an anti-CSRF token or validation of the request's origin. An attacker can trick an authenticated user into visiting a malicious site that submits a hidden form to this function, causing unauthorized financial transfers.",
+          "fix": "Implement a server-side anti-CSRF token check for every state-changing request. Ensure the function only executes if the request includes a valid, cryptographically strong, per-session CSRF token that the client-side code must explicitly include in the request header or body.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1971
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/ssrf.js",
+      "language": "Javascript",
+      "vuln_type": "SSRF",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 10,
+          "end_line": 18,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/ssrf.js",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 12,
+          "severity": "High",
+          "description": "The function takes a user-supplied URL directly from the query parameter and passes it to axios.get() without any validation or allow-listing. An attacker can exploit this to perform SSRF attacks, such as scanning internal network services, accessing sensitive cloud metadata endpoints (e.g., 169.254.169.254), or interacting with internal APIs that are not exposed to the public internet.",
+          "fix": "Implement a strict allow-list of permitted domains or use a library to validate that the URL does not resolve to a private or loopback IP address. Example: const allowedDomains = ['api.trusted.com']; const urlObj = new URL(url); if (!allowedDomains.includes(urlObj.hostname)) { return res.status(403).send('Forbidden'); }",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 22,
+          "end_line": 35,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/ssrf.js",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 33,
+          "severity": "High",
+          "description": "The function is vulnerable to SSRF because it fetches a user-provided URL after only basic hostname validation, which can be bypassed via DNS rebinding or by using URL structures that resolve to internal network resources. An attacker could exploit this to scan internal services, access metadata endpoints, or interact with sensitive internal APIs not exposed to the public internet.",
+          "fix": "Use a whitelist of allowed protocols (only http/https) and implement a stricter validation mechanism that resolves the hostname to an IP address to ensure it does not point to internal ranges (e.g., 127.0.0.1, 169.254.169.254, or private RFC1918 subnets) before making the request.",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1506
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js",
+      "language": "Javascript",
+      "vuln_type": "Command Injection",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 8,
+          "end_line": 14,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js",
+          "vulnerable": true,
+          "vuln_type": "OS Command Injection",
+          "line_number": 10,
+          "severity": "High",
+          "description": "The code directly concatenates untrusted user input from 'req.query.host' into a shell command string executed by 'exec'. An attacker can exploit this by injecting shell metacharacters (e.g., ';', '&&', '|') to execute arbitrary system commands with the privileges of the Node.js process.",
+          "fix": "Avoid using 'exec' with unsanitized input. If you must run system commands, use 'execFile' or 'spawn' with an array of arguments, which prevents command concatenation. Alternatively, validate the input against a strict allow-list (e.g., regex for valid IP addresses). Example: execFile('ping', ['-c', '1', host], (error, stdout, stderr) => { ... });",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 10,
+          "end_line": 13,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js",
+          "vulnerable": true,
+          "vuln_type": "OS Command Injection",
+          "line_number": 10,
+          "severity": "High",
+          "description": "The function directly concatenates untrusted user input (host) into a shell command string executed by exec(). An attacker can bypass the intended ping command by using shell metacharacters (e.g., ';', '&&', '|') to execute arbitrary system commands with the privileges of the Node.js process.",
+          "fix": "Use the execFile() function instead of exec(), which treats arguments as a separate array and prevents command injection because the shell is not invoked. Example: execFile('ping', ['-c', '1', host], (error, stdout, stderr) => { ... });",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 18,
+          "end_line": 27,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js",
+          "vulnerable": true,
+          "vuln_type": "Command Injection",
+          "line_number": 22,
+          "severity": "High",
+          "description": "While the input is validated against a regex, the 'host' parameter is still passed directly to a system shell utility via 'execFile'. An attacker could provide a crafted hostname that, while passing the regex, might still be interpreted as an argument or flag by the ping binary, potentially leading to unintended behavior or system exploitation depending on the environment.",
+          "fix": "Instead of using 'execFile', use a dedicated DNS lookup library like 'dns.lookup' to validate the host, and avoid passing user-controlled strings to system commands. If command execution is necessary, use a strict allowlist of predefined hostnames instead of raw user input.",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 23,
+          "end_line": 26,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: Invalid \\escape: line 7 column 185 (char 658)",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "rule_id": "security/detect-child-process",
+          "vuln_type": "Command Injection",
+          "severity": "MEDIUM",
+          "line": 10,
+          "message": "Found child_process.exec() with non Literal first argument",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/command_injection.js"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2061
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/sqli.php",
+      "language": "Php",
+      "vuln_type": "SQL Injection",
+      "webscan_findings": [
+        {
+          "function": "get_user_vulnerable",
+          "start_line": 6,
+          "end_line": 11,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/sqli.php",
+          "vulnerable": true,
+          "vuln_type": "SQL Injection",
+          "line_number": 8,
+          "severity": "High",
+          "description": "The function directly concatenates user-provided input into the SQL query string without validation or escaping. An attacker can supply a malicious username string containing SQL syntax to bypass authentication, exfiltrate data from other tables, or drop database objects.",
+          "fix": "Use prepared statements with parameterized queries: $stmt = $conn->prepare('SELECT * FROM users WHERE username = ?'); $stmt->bind_param('s', $username); $stmt->execute(); return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "get_user_safe",
+          "start_line": 15,
+          "end_line": 22,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/sqli.php",
+          "vulnerable": true,
+          "vuln_type": "Information Disclosure (Sensitive Data Exposure)",
+          "line_number": 19,
+          "severity": "High",
+          "description": "The function executes 'SELECT *' on the users table, which retrieves all columns, including sensitive fields like password hashes, API keys, or personal identifiers. An attacker can use this to exfiltrate private user data that should never be exposed to the client application.",
+          "fix": "Replace 'SELECT *' with an explicit list of non-sensitive columns, such as 'SELECT id, username, email FROM users WHERE username = ?'.",
+          "owasp_category": "A02:2021 – Cryptographic Failures"
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.Mysqli.WarnMysqlimysqli_query",
+          "vuln_type": "SQL Injection",
+          "severity": "WARNING",
+          "line": 9,
+          "message": "MYSQLi function mysqli_query() detected with dynamic parameter ",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/sqli.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1297
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/xss.php",
+      "language": "Php",
+      "vuln_type": "XSS",
+      "webscan_findings": [
+        {
+          "function": "greet_user_vulnerable",
+          "start_line": 6,
+          "end_line": 9,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/xss.php",
+          "vulnerable": true,
+          "vuln_type": "Reflected Cross-Site Scripting (XSS)",
+          "line_number": 8,
+          "severity": "High",
+          "description": "The function directly echoes user-provided input from the URL parameter 'name' into the HTML response without any sanitization or escaping. An attacker can craft a malicious URL containing a JavaScript payload (e.g., <script>alert(1)</script>) to execute arbitrary code in the context of the victim's browser session.",
+          "fix": "echo \"<h1>Hello, \" . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . \"</h1>\";",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "greet_user_safe",
+          "start_line": 13,
+          "end_line": 16,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/xss.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1097
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/csrf.php",
+      "language": "Php",
+      "vuln_type": "CSRF",
+      "webscan_findings": [
+        {
+          "function": "process_transfer_vulnerable",
+          "start_line": 7,
+          "end_line": 12,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/csrf.php",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Request Forgery (CSRF)",
+          "line_number": 7,
+          "severity": "High",
+          "description": "The function performs a sensitive action (money transfer) without validating an anti-CSRF token or checking the request origin. An attacker can craft a malicious website that forces an authenticated user's browser to execute unauthorized transfers to an attacker-controlled destination.",
+          "fix": "Implement a cryptographically secure CSRF token: verify that the token sent in the POST request matches the one stored in the user's session before processing the transfer.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "process_transfer_safe",
+          "start_line": 16,
+          "end_line": 24,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/csrf.php",
+          "vulnerable": true,
+          "vuln_type": "Cross-Site Scripting (XSS)",
+          "line_number": 23,
+          "severity": "Medium",
+          "description": "The function reflects unsanitized user input from the $_POST array directly into the HTML response. An attacker can craft a malicious request containing script tags in the 'amount' or 'destination' fields to execute arbitrary JavaScript in the victim's browser.",
+          "fix": "Use htmlspecialchars() to escape the output: echo 'Transferred ' . htmlspecialchars($amount, ENT_QUOTES, 'UTF-8') . ' to ' . htmlspecialchars($destination, ENT_QUOTES, 'UTF-8');",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "generate_csrf_token",
+          "start_line": 26,
+          "end_line": 29,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/csrf.php",
+          "vulnerable": true,
+          "vuln_type": "CSRF Token Reuse/Rotation Flaw",
+          "line_number": 27,
+          "severity": "Medium",
+          "description": "The function overwrites the existing CSRF token every time it is called, which will invalidate tokens for other open tabs or asynchronous requests in the same session. This causes a poor user experience and potential race conditions, and if the application is not designed to handle token rotation properly, it may lead to security bypasses or session desynchronization.",
+          "fix": "Check if a token already exists in the session before generating a new one: if (empty($_SESSION['csrf_token'])) { $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); }",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1913
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/ssrf.php",
+      "language": "Php",
+      "vuln_type": "SSRF",
+      "webscan_findings": [
+        {
+          "function": "fetch_url_vulnerable",
+          "start_line": 8,
+          "end_line": 12,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/ssrf.php",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 10,
+          "severity": "High",
+          "description": "The function takes an attacker-controlled URL directly from the GET parameter and fetches it using file_get_contents. This allows an attacker to perform SSRF attacks to scan the internal network, access local files (via file:// wrappers), or interact with internal services that are not exposed to the public internet.",
+          "fix": "Implement an allowlist of permitted hosts/schemes and validate the URL before fetching. Example: if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(parse_url($url, PHP_URL_HOST), ['trusted-api.com'])) { die('Invalid URL'); }",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        },
+        {
+          "function": "fetch_url_safe",
+          "start_line": 16,
+          "end_line": 30,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/ssrf.php",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Request Forgery (SSRF)",
+          "line_number": 27,
+          "severity": "High",
+          "description": "The function is vulnerable to Server-Side Request Forgery because it relies on parse_url() which can be bypassed using URL encoding or userinfo components (e.g., attacker.com@trusted.com). An attacker can force the server to fetch sensitive internal resources, bypass firewalls, or interact with internal services that are not exposed to the public internet.",
+          "fix": "Use a robust allowlist approach that validates the host strictly and consider using cURL with CURLOPT_PROTOCOLS to restrict the protocol to http/https. Example fix: Use filter_var($url, FILTER_VALIDATE_URL) combined with an explicit check that the host matches the allowlist exactly, and disable redirects via CURLOPT_FOLLOWLOCATION => false.",
+          "owasp_category": "A10:2021 – Server-Side Request Forgery (SSRF)"
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 10,
+          "message": "Filesystem function file_get_contents() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/ssrf.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 28,
+          "message": "Filesystem function file_get_contents() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/ssrf.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1407
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/command_injection.php",
+      "language": "Php",
+      "vuln_type": "Command Injection",
+      "webscan_findings": [
+        {
+          "function": "ping_host_vulnerable",
+          "start_line": 6,
+          "end_line": 10,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/command_injection.php",
+          "vulnerable": true,
+          "vuln_type": "OS Command Injection",
+          "line_number": 8,
+          "severity": "High",
+          "description": "The function directly concatenates unsanitized user input from $_GET['host'] into a shell command. An attacker can append malicious commands using shell metacharacters like ';' or '&&' to execute arbitrary code on the underlying server with the privileges of the web server user.",
+          "fix": "Use escapeshellarg() to sanitize the input before concatenating it, or preferably, use filter_var to validate that the input is a valid IP address or hostname before processing.",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "ping_host_safe",
+          "start_line": 14,
+          "end_line": 23,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/command_injection.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "The function uses a strict whitelist regular expression to validate the host input, ensuring it only contains alphanumeric characters, periods, or hyphens. Because the input is strictly validated before being passed to escapeshellarg and the shell command, command injection is effectively prevented.",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.SystemExecFunctions.WarnSystemExec",
+          "vuln_type": "Command Injection",
+          "severity": "WARNING",
+          "line": 8,
+          "message": "System program execution function shell_exec() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/command_injection.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.SystemExecFunctions.WarnSystemExec",
+          "vuln_type": "Command Injection",
+          "severity": "WARNING",
+          "line": 21,
+          "message": "System program execution function shell_exec() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/command_injection.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1226
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssti.py",
+      "language": "Python",
+      "vuln_type": "Server-Side Template Injection",
+      "webscan_findings": [
+        {
+          "function": "greet_vulnerable",
+          "start_line": 12,
+          "end_line": 19,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssti.py",
+          "vulnerable": true,
+          "vuln_type": "Server-Side Template Injection (SSTI)",
+          "line_number": 18,
+          "severity": "High",
+          "description": "The function uses f-strings to inject user-provided input directly into a Jinja2 template string before rendering. An attacker can inject template expressions like {{7*7}} or access internal Python objects to leak application configuration, environment variables, or achieve Remote Code Execution (RCE).",
+          "fix": "Pass the user input as a variable to the template engine instead of formatting the string directly: return render_template_string('<h1>Hello {{ name }}!</h1>', name=name)",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "greet_safe",
+          "start_line": 24,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/ssti.py",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1195
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py",
+      "language": "Python",
+      "vuln_type": "Insecure Deserialization",
+      "webscan_findings": [
+        {
+          "function": "load_user_session_vulnerable",
+          "start_line": 14,
+          "end_line": 19,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py",
+          "vulnerable": true,
+          "vuln_type": "Insecure Deserialization",
+          "line_number": 19,
+          "severity": "High",
+          "description": "The use of the pickle module to deserialize untrusted data is inherently insecure because pickle can instantiate and execute arbitrary Python objects during the loading process. An attacker can craft a malicious pickle payload that executes arbitrary system commands upon deserialization, leading to full Remote Code Execution (RCE).",
+          "fix": "Replace pickle with a safe, data-only serialization format like JSON. Example: 'return json.loads(serialized_data.decode('utf-8'))'.",
+          "owasp_category": "A08:2021 – Software and Data Integrity Failures"
+        },
+        {
+          "function": "parse_config_vulnerable",
+          "start_line": 23,
+          "end_line": 26,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py",
+          "vulnerable": true,
+          "vuln_type": "Insecure Deserialization (YAML)",
+          "line_number": 26,
+          "severity": "High",
+          "description": "The function uses yaml.load() without a specified Loader, which allows the instantiation of arbitrary Python objects. An attacker can craft a malicious YAML string containing a payload that executes arbitrary system commands or code on the server upon deserialization.",
+          "fix": "Use yaml.safe_load(yaml_string) instead of yaml.load(yaml_string) to restrict deserialization to simple types like integers, strings, and lists, preventing arbitrary code execution.",
+          "owasp_category": "A08:2021 – Software and Data Integrity Failures"
+        },
+        {
+          "function": "load_user_session_safe",
+          "start_line": 30,
+          "end_line": 32,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py",
+          "vulnerable": true,
+          "vuln_type": "Insecure Deserialization (Data Integrity/Logic Flaw)",
+          "line_number": 32,
+          "severity": "High",
+          "description": "While JSON does not execute arbitrary code like 'pickle', deserializing raw user input into a session object without validation allows an attacker to inject arbitrary key-value pairs. This can lead to privilege escalation, such as modifying 'is_admin' or 'user_id' fields in the session, which the application may trust blindly.",
+          "fix": "Use a Pydantic model or a strict schema validation library (like 'jsonschema') to enforce the structure and allowed fields of the deserialized data before using it in the application logic.",
+          "owasp_category": "A08:2021 – Software and Data Integrity Failures"
+        },
+        {
+          "function": "parse_config_safe",
+          "start_line": 36,
+          "end_line": 38,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py",
+          "vulnerable": true,
+          "vuln_type": "Insecure Deserialization",
+          "line_number": 38,
+          "severity": "High",
+          "description": "While the function uses yaml.SafeLoader, the legacy yaml.load() method is deprecated and poses a security risk because it can be easily misconfigured or misused if the API changes. An attacker could potentially supply malformed YAML that exploits known vulnerabilities or bypasses intended restrictions if the library version is outdated.",
+          "fix": "Use yaml.safe_load(yaml_string) instead of yaml.load(yaml_string, Loader=yaml.SafeLoader), as the former is the intended, secure interface provided by PyYAML to prevent deserialization attacks.",
+          "owasp_category": "A08:2021 – Software and Data Integrity Failures"
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B403",
+          "test_name": "Import Pickle",
+          "severity": "LOW",
+          "line_number": 7,
+          "code": "6 \"\"\"\n7 import pickle\n8 import base64\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py"
+        },
+        {
+          "test_id": "B301",
+          "test_name": "Pickle Usage",
+          "severity": "MEDIUM",
+          "line_number": 19,
+          "code": "18     \"\"\"\n19     return pickle.loads(serialized_data)\n20 \n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py"
+        },
+        {
+          "test_id": "B506",
+          "test_name": "YAML Load",
+          "severity": "MEDIUM",
+          "line_number": 26,
+          "code": "25     !!python/object/apply:os.system ['rm -rf /'] in the YAML payload.\"\"\"\n26     return yaml.load(yaml_string)\n27 \n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/deserialize.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2525
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/jwt_confusion.py",
+      "language": "Python",
+      "vuln_type": "JWT Algorithm Confusion",
+      "webscan_findings": [
+        {
+          "function": "verify_token_vulnerable",
+          "start_line": 16,
+          "end_line": 23,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/jwt_confusion.py",
+          "vulnerable": true,
+          "vuln_type": "JWT Algorithm Confusion",
+          "line_number": 20,
+          "severity": "High",
+          "description": "The function dynamically trusts the 'alg' header provided by the untrusted JWT. An attacker can change the algorithm to 'HS256' and sign the token using the application's public key as the secret, tricking the library into verifying the signature using the symmetric HMAC algorithm instead of the intended asymmetric RSA algorithm.",
+          "fix": "Hardcode the expected algorithm in the decode function: jwt.decode(token, PUBLIC_KEY, algorithms=['RS256']).",
+          "owasp_category": "A07:2021 – Identification and Authentication Failures"
+        },
+        {
+          "function": "verify_token_safe",
+          "start_line": 27,
+          "end_line": 31,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/jwt_confusion.py",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1213
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py",
+      "language": "Python",
+      "vuln_type": "XML External Entity",
+      "webscan_findings": [
+        {
+          "function": "parse_xml_vulnerable",
+          "start_line": 13,
+          "end_line": 19,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py",
+          "vulnerable": true,
+          "vuln_type": "XML External Entity (XXE) Injection",
+          "line_number": 16,
+          "severity": "High",
+          "description": "The function uses the standard ElementTree parser, which is vulnerable to XML External Entity (XXE) attacks because it may process external entity references. An attacker can supply a malicious XML payload containing a SYSTEM identifier to read arbitrary files from the server's filesystem or perform Server-Side Request Forgery (SSRF) attacks.",
+          "fix": "Use the defusedxml library, which is a secure drop-in replacement that prevents XML attacks: from defusedxml.ElementTree import fromstring; root = fromstring(xml_string)",
+          "owasp_category": "A05:2021 – Security Misconfiguration"
+        },
+        {
+          "function": "parse_xml_lxml_vulnerable",
+          "start_line": 23,
+          "end_line": 30,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py",
+          "vulnerable": true,
+          "vuln_type": "XML External Entity (XXE) Injection",
+          "line_number": 26,
+          "severity": "High",
+          "description": "The lxml library's default parser is configured to resolve external entities and load external DTDs. An attacker can craft a malicious XML string that forces the server to read sensitive local files, such as /etc/passwd, or perform server-side request forgery (SSRF).",
+          "fix": "Use a secure parser configuration by disabling entity resolution: parser = etree.XMLParser(resolve_entities=False, no_network=True); return etree.fromstring(xml_string.encode(), parser=parser)",
+          "owasp_category": "A05:2021 – Security Misconfiguration"
+        },
+        {
+          "function": "parse_xml_safe",
+          "start_line": 34,
+          "end_line": 37,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py",
+          "vulnerable": true,
+          "vuln_type": "Denial of Service (Billion Laughs Attack)",
+          "line_number": 35,
+          "severity": "High",
+          "description": "While the function uses defusedxml to prevent XXE, it remains vulnerable to XML Entity Expansion (Billion Laughs) attacks. An attacker can submit a crafted XML document with nested entities that consume excessive CPU and memory, leading to a crash or service unavailability.",
+          "fix": "def parse_xml_safe(xml_string: str) -> dict:\n    # Use defusedxml.ElementTree.fromstring which includes built-in safeguards against entity expansion\n    from defusedxml.ElementTree import fromstring\n    root = fromstring(xml_string, forbid_dtd=True)\n    return {child.tag: child.text for child in root}",
+          "owasp_category": "A05:2021 – Security Misconfiguration"
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B405",
+          "test_name": "Import XML ETree",
+          "severity": "LOW",
+          "line_number": 7,
+          "code": "6 \"\"\"\n7 import xml.etree.ElementTree as ET\n8 from defusedxml import ElementTree as SafeET\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py"
+        },
+        {
+          "test_id": "B314",
+          "test_name": "XML Bad ElementTree",
+          "severity": "MEDIUM",
+          "line_number": 18,
+          "code": "17     \"\"\"\n18     root = ET.fromstring(xml_string)\n19     return {child.tag: child.text for child in root}\n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/xxe.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2029
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+      "language": "Python",
+      "vuln_type": "Mass Assignment",
+      "webscan_findings": [
+        {
+          "function": "__init__",
+          "start_line": 17,
+          "end_line": 21,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Mass Assignment",
+          "line_number": 20,
+          "severity": "High",
+          "description": "The presence of 'is_admin' as a class attribute makes the object susceptible to Mass Assignment vulnerabilities if the application uses automated binding to initialize objects from request data. An attacker could inject 'is_admin=true' into an input payload, potentially escalating their privileges to administrative status during object creation.",
+          "fix": "Remove sensitive security flags like 'is_admin' from the class constructor and model attributes that are accessible via automated data binding. Handle administrative status via a secure, server-side authorization check rather than object property assignment.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "update",
+          "start_line": 23,
+          "end_line": 25,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Mass Assignment",
+          "line_number": 25,
+          "severity": "High",
+          "description": "The function allows arbitrary attributes of an object to be set via user-controlled input. An attacker can use this to overwrite sensitive internal attributes (e.g., 'is_admin', 'user_id', or 'password_hash') that were never intended to be modified by the end user.",
+          "fix": "Use an explicit allow-list of attributes that are permitted to be updated: \ndef update(self, **kwargs):\n    allowed_fields = {'public_field_1', 'public_field_2'}\n    for k, v in kwargs.items():\n        if k in allowed_fields:\n            setattr(self, k, v)",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "update_profile_vulnerable",
+          "start_line": 30,
+          "end_line": 36,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Mass Assignment",
+          "line_number": 34,
+          "severity": "High",
+          "description": "The function uses mass assignment to update the user model directly from untrusted JSON input without an allowlist. An attacker can inject sensitive fields, such as 'is_admin', into the request body to escalate their privileges to administrator status.",
+          "fix": "Explicitly whitelist allowed fields instead of unpacking the entire data dictionary: user.update(username=data.get('username'), email=data.get('email'))",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "update_profile_safe",
+          "start_line": 43,
+          "end_line": 49,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Mass Assignment / Insecure Direct Object Reference",
+          "line_number": 46,
+          "severity": "High",
+          "description": "The function fails to verify that the 'user' object being updated belongs to the currently authenticated user. An attacker can change the 'user' variable to reference any user in the database (e.g., an administrator) and modify their profile fields simply by manipulating the request if the session or lookup context is missing.",
+          "fix": "Ensure the user object is retrieved based on the authenticated session rather than instantiating a new, blank User object: user = User.query.get(current_user.id) and ensure the user is authorized to perform the update.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "login_redirect_vulnerable",
+          "start_line": 54,
+          "end_line": 58,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Open Redirect",
+          "line_number": 57,
+          "severity": "Medium",
+          "description": "The function blindly trusts the 'next' URL parameter, allowing an attacker to redirect users to arbitrary malicious domains. This can be used to perform phishing attacks by redirecting authenticated users to a deceptive site that mimics the legitimate application to steal credentials.",
+          "fix": "Use a utility to validate that the URL is relative and belongs to the same host: 'from urllib.parse import urlparse; \nnext_url = request.args.get(\"next\", \"/dashboard\"); \nif urlparse(next_url).netloc: next_url = \"/dashboard\"; \nreturn redirect(next_url)'",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "login_redirect_safe",
+          "start_line": 63,
+          "end_line": 69,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py",
+          "vulnerable": true,
+          "vuln_type": "Open Redirect",
+          "line_number": 65,
+          "severity": "Medium",
+          "description": "The code uses urlparse to validate the netloc, but it fails to account for malformed URLs (e.g., '///attacker.com') that urlparse may interpret as having an empty netloc, bypassing the host check. An attacker can use such URLs to redirect authenticated users to a malicious site, facilitating phishing or credential theft.",
+          "fix": "Ensure the URL is a relative path by checking that scheme and netloc are empty, or use a library that explicitly validates URL structure. Example: if parsed.netloc or parsed.scheme: abort(400) if not is_safe_url(next_url): abort(400)",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [
+        {
+          "test_id": "B105",
+          "test_name": "Hardcoded Password String",
+          "severity": "LOW",
+          "line_number": 21,
+          "code": "20         self.is_admin = False\n21         self.password_hash = \"\"\n22 \n",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/python/mass_assignment.py"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 3903
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/prototype_pollution.js",
+      "language": "Javascript",
+      "vuln_type": "Prototype Pollution",
+      "webscan_findings": [
+        {
+          "function": "deepMergeVulnerable",
+          "start_line": 9,
+          "end_line": 21,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/prototype_pollution.js",
+          "vulnerable": true,
+          "vuln_type": "Prototype Pollution",
+          "line_number": 12,
+          "severity": "High",
+          "description": "The function fails to sanitize keys, allowing an attacker to inject properties into the Object.prototype via '__proto__', 'constructor', or 'prototype'. By polluting the global object prototype, an attacker can modify the behavior of all objects in the application, leading to privilege escalation, bypasses of security checks, or denial of service.",
+          "fix": "Add a check to skip unsafe keys: if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 23,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/prototype_pollution.js",
+          "vulnerable": true,
+          "vuln_type": "Prototype Pollution",
+          "line_number": 25,
+          "severity": "High",
+          "description": "The function uses a vulnerable deep merge implementation that does not sanitize keys, allowing an attacker to inject properties into the Object prototype. By sending a crafted JSON body containing '__proto__' or 'constructor' keys, an attacker can modify the behavior of all objects in the application, leading to privilege escalation or denial of service.",
+          "fix": "Use a secure merge library (e.g., 'lodash.merge' with updated versions) or explicitly filter out '__proto__', 'constructor', and 'prototype' keys before merging user-provided objects.",
+          "owasp_category": "A08:2021 – Software and Data Integrity Failures"
+        },
+        {
+          "function": "deepMergeSafe",
+          "start_line": 31,
+          "end_line": 45,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/prototype_pollution.js",
+          "vulnerable": true,
+          "vuln_type": "Prototype Pollution",
+          "line_number": 34,
+          "severity": "High",
+          "description": "The function fails to sanitize the keys deeply nested within the object structure. While it checks the immediate keys of the source, it does not prevent an attacker from using nested objects to bypass the check and pollute the prototype via properties like 'constructor.prototype'.",
+          "fix": "Instead of checking only the current key, sanitize the object by explicitly forbidding these keys at every recursive step or by using a null-prototype object: 'const target = Object.create(null);'. Additionally, validate key names recursively or use a denylist that includes nested paths.",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 47,
+          "end_line": 51,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/prototype_pollution.js",
+          "vulnerable": true,
+          "vuln_type": "Prototype Pollution",
+          "line_number": 48,
+          "severity": "High",
+          "description": "The function uses a deepMergeSafe utility to process req.body, but if that utility does not explicitly filter for 'proto', '__proto__', or 'constructor' properties, an attacker can inject malicious properties into the global Object prototype. This allows an attacker to alter the behavior of the application by modifying default object properties or potentially achieving Remote Code Execution depending on other parts of the application.",
+          "fix": "Ensure the deepMergeSafe implementation explicitly ignores keys named '__proto__', 'constructor', and 'prototype' during the recursive merge process, or use a schema-based validation library like Joi or Zod to restrict the allowed input properties in req.body.",
+          "owasp_category": "A03:2021 – Injection"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2747
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/nosql_injection.js",
+      "language": "Javascript",
+      "vuln_type": "NoSQL Injection",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 12,
+          "end_line": 15,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/nosql_injection.js",
+          "vulnerable": true,
+          "vuln_type": "NoSQL Injection / Improper Input Validation",
+          "line_number": 13,
+          "severity": "High",
+          "description": "The function logs untrusted input directly using JSON.stringify, which is susceptible to log injection or sensitive data exposure if the query object contains internal markers or credentials. More critically, if this 'query' object is subsequently passed to a NoSQL database driver (like MongoDB) without sanitization, an attacker can inject malicious query operators (e.g., {$gt: ''}) to bypass authentication or extract unauthorized data.",
+          "fix": "Implement strict input validation using a schema validation library (like Joi or Zod) to ensure only expected fields and primitive types are processed, and avoid logging raw user-supplied objects.",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 20,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/nosql_injection.js",
+          "vulnerable": true,
+          "vuln_type": "NoSQL Injection",
+          "line_number": 24,
+          "severity": "High",
+          "description": "The application blindly trusts user-supplied input to construct a MongoDB query, allowing an attacker to inject NoSQL operators like $ne (not equal). This enables an attacker to bypass authentication by creating a query that evaluates to true for any user without knowing a valid password.",
+          "fix": "Explicitly cast input values to strings before querying to prevent object-based operator injection: await db.users.findOne({ username: String(username), password: String(password) });",
+          "owasp_category": "A03:2021 – Injection"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 31,
+          "end_line": 42,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/nosql_injection.js",
+          "vulnerable": true,
+          "vuln_type": "Broken Authentication / Credential Exposure",
+          "line_number": 37,
+          "severity": "High",
+          "description": "The function returns the entire user object (including the plaintext password) directly in the API response. An attacker who successfully logs in (or intercepts the response) gains access to sensitive account information, potentially leading to unauthorized data exposure.",
+          "fix": "Do not return the user object directly. Explicitly return only the necessary, non-sensitive fields: return res.json({ success: true, user: { id: user.id, username: user.username } }); Furthermore, use a proper hashing library (e.g., bcrypt) to compare passwords rather than storing/comparing them in plaintext.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2077
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/jwt_none.js",
+      "language": "Javascript",
+      "vuln_type": "JWT None Algorithm",
+      "webscan_findings": [
+        {
+          "function": "verifyTokenVulnerable",
+          "start_line": 13,
+          "end_line": 22,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/jwt_none.js",
+          "vulnerable": true,
+          "vuln_type": "JWT None Algorithm Vulnerability",
+          "line_number": 16,
+          "severity": "High",
+          "description": "The function fails to enforce a specific algorithm whitelist when verifying JWTs, which allows an attacker to bypass signature verification entirely by setting the JWT header 'alg' field to 'none'. An attacker can craft a malicious token with arbitrary claims (e.g., {'admin': true}) and gain unauthorized access or privilege escalation.",
+          "fix": "jwt.verify(token, SECRET, { algorithms: ['HS256'] });",
+          "owasp_category": "A07:2021 – Identification and Authentication Failures"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 24,
+          "end_line": 30,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/jwt_none.js",
+          "vulnerable": true,
+          "vuln_type": "JWT Algorithm Confusion / Weak Verification",
+          "line_number": 26,
+          "severity": "High",
+          "description": "The function relies on a 'verifyTokenVulnerable' helper which likely fails to enforce a specific cryptographic algorithm or fails to validate the signature correctly. An attacker can modify the JWT header to 'alg: none' or provide a public key to bypass signature verification, allowing them to forge a payload with 'admin: true' and gain unauthorized administrative access.",
+          "fix": "Ensure the verify function explicitly enforces a secure algorithm (e.g., RS256 or HS256) and uses a strong, server-side secret: jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });",
+          "owasp_category": "A07:2021 – Identification and Authentication Failures"
+        },
+        {
+          "function": "verifyTokenSafe",
+          "start_line": 33,
+          "end_line": 40,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/jwt_none.js",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 42,
+          "end_line": 48,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/jwt_none.js",
+          "vulnerable": true,
+          "vuln_type": "Broken Access Control / Insecure JWT Verification",
+          "line_number": 44,
+          "severity": "High",
+          "description": "The function relies on a custom 'verifyTokenSafe' helper that likely lacks proper cryptographic signature validation or algorithm enforcement. If this helper fails to strictly verify the JWT signature or allows the 'none' algorithm, an attacker can forge a JWT payload with 'admin: true' to bypass authentication and gain unauthorized administrative access.",
+          "fix": "Use a standard, well-vetted library like 'jsonwebtoken' with explicit algorithm enforcement: const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2565
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/open_redirect.js",
+      "language": "Javascript",
+      "vuln_type": "Open Redirect",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 13,
+          "end_line": 21,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/open_redirect.js",
+          "vulnerable": true,
+          "vuln_type": "Open Redirect",
+          "line_number": 17,
+          "severity": "High",
+          "description": "The code uses a simple 'startsWith' check that fails to account for protocol-relative URLs (e.g., //evil.com). An attacker can supply such a URL to redirect users to a malicious site, facilitating phishing or credential theft.",
+          "fix": "Use a whitelist of allowed paths, or ensure the URL does not start with two slashes (//) and originates from the same domain by using the URL object: const url = new URL(next, 'https://yourdomain.com'); if (url.hostname === 'yourdomain.com') { res.redirect(url.pathname + url.search); }",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 24,
+          "end_line": 29,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/open_redirect.js",
+          "vulnerable": true,
+          "vuln_type": "Open Redirect",
+          "line_number": 27,
+          "severity": "High",
+          "description": "The application blindly trusts the 'return_to' query parameter and redirects the user to that URL without validation. An attacker can craft a malicious link pointing to a phishing site, using the trusted domain to deceive users into providing credentials or sensitive information.",
+          "fix": "Implement an allowlist of permitted redirect URLs or ensure the path is local (relative). Example: const allowedHosts = ['myapp.com']; const url = new URL(returnTo, 'https://myapp.com'); if (allowedHosts.includes(url.hostname)) { res.redirect(url.toString()); } else { res.redirect('/'); }",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 32,
+          "end_line": 45,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/open_redirect.js",
+          "vulnerable": true,
+          "vuln_type": "Open Redirect",
+          "line_number": 38,
+          "severity": "High",
+          "description": "The code uses the 'new URL(next, base)' constructor, which can misinterpret inputs starting with '//' as absolute URLs with a host. An attacker can provide a payload like '//evil.com', which passes the host check because 'evil.com' might be manipulated or bypass the logic if the base URL handling is inconsistent, leading to an open redirect.",
+          "fix": "Validate that the 'next' parameter is a local path and does not start with '//' or a protocol. Use a regex to ensure it starts with exactly one '/' and not two: /^\\/[^\\/]/.",
+          "owasp_category": "A01:2021 – Broken Access Control"
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 2111
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js",
+      "language": "Javascript",
+      "vuln_type": "ReDoS",
+      "webscan_findings": [
+        {
+          "function": "<anonymous>",
+          "start_line": 15,
+          "end_line": 21,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js",
+          "vulnerable": true,
+          "vuln_type": "Regular Expression Denial of Service (ReDoS)",
+          "line_number": 18,
+          "severity": "High",
+          "description": "The function uses a vulnerable Regular Expression that is susceptible to catastrophic backtracking when processing specially crafted, long input strings. An attacker can exploit this to consume 100% of the CPU, causing the Node.js event loop to block and rendering the entire server unresponsive to all other users.",
+          "fix": "Use a non-backtracking regex library like 're2' or implement a strict length limit on the email input before validation, such as: if (email.length > 254) return res.status(400).json({ error: 'Input too long' });",
+          "owasp_category": "A05:2021 – Security Misconfiguration"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 23,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js",
+          "vulnerable": true,
+          "vuln_type": "Regular Expression Denial of Service (ReDoS)",
+          "line_number": 25,
+          "severity": "High",
+          "description": "The regular expression '/^(a+)+$/' contains nested quantifiers that cause catastrophic backtracking when provided with inputs like 'aaaaaaaaaaaaX'. An attacker can exploit this to consume 100% of CPU resources, effectively causing a Denial of Service for the application.",
+          "fix": "Replace the regex with a linear equivalent that does not use nested quantifiers, such as '/^a+$/'.",
+          "owasp_category": "A06:2021 – Vulnerable and Outdated Components"
+        },
+        {
+          "function": "<anonymous>",
+          "start_line": 34,
+          "end_line": 39,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": null,
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "rule_id": "security/detect-unsafe-regex",
+          "vuln_type": "ReDoS",
+          "severity": "MEDIUM",
+          "line": 12,
+          "message": "Unsafe Regular Expression",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js"
+        },
+        {
+          "rule_id": "security/detect-unsafe-regex",
+          "vuln_type": "ReDoS",
+          "severity": "MEDIUM",
+          "line": 26,
+          "message": "Unsafe Regular Expression",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/javascript/regex_dos.js"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 1850
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/object_injection.php",
+      "language": "Php",
+      "vuln_type": "PHP Object Injection",
+      "webscan_findings": [
+        {
+          "function": "__destruct",
+          "start_line": 14,
+          "end_line": 18,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/object_injection.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 5.935211824s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '5s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "load_preferences_vulnerable",
+          "start_line": 22,
+          "end_line": 28,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/object_injection.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 31.273594955s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '31s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "load_preferences_safe",
+          "start_line": 31,
+          "end_line": 38,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/object_injection.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 56.581220374s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'model': 'gemini-3.1-flash-lite', 'location': 'global'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '56s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 17,
+          "message": "Filesystem function file_put_contents() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/object_injection.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 0
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php",
+      "language": "Php",
+      "vuln_type": "Local File Inclusion",
+      "webscan_findings": [
+        {
+          "function": "render_page_vulnerable",
+          "start_line": 9,
+          "end_line": 14,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 21.815502996s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'model': 'gemini-3.1-flash-lite', 'location': 'global'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '21s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "render_template_vulnerable",
+          "start_line": 17,
+          "end_line": 22,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 46.935850641s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '46s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "render_page_safe",
+          "start_line": 25,
+          "end_line": 34,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 12.048499066s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '12s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.ErrFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "ERROR",
+          "line": 20,
+          "message": "Filesystem function basename() detected with dynamic parameter directly from user input",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.Misc.IncludeMismatch.ErrMiscIncludeMismatchNoExt",
+          "vuln_type": "File Inclusion",
+          "severity": "ERROR",
+          "line": 21,
+          "message": "No file extension has been found in a include/require function. This implies that some PHP code is not scanned by PHPCS.",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.Misc.IncludeMismatch.ErrMiscIncludeMismatchNoExt",
+          "vuln_type": "File Inclusion",
+          "severity": "ERROR",
+          "line": 33,
+          "message": "No file extension has been found in a include/require function. This implies that some PHP code is not scanned by PHPCS.",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/lfi.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 0
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+      "language": "Php",
+      "vuln_type": "PHP Type Juggling",
+      "webscan_findings": [
+        {
+          "function": "verify_password_hash_vulnerable",
+          "start_line": 10,
+          "end_line": 15,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 37.142040067s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '37s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "check_admin_token_vulnerable",
+          "start_line": 17,
+          "end_line": 22,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 2.413037823s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '2s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "check_array_search_vulnerable",
+          "start_line": 24,
+          "end_line": 29,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 27.594373007s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '27s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "verify_password_hash_safe",
+          "start_line": 32,
+          "end_line": 35,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 52.81277684s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'model': 'gemini-3.1-flash-lite', 'location': 'global'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '52s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "check_admin_token_safe",
+          "start_line": 37,
+          "end_line": 41,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 18.11528675s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '18s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "check_array_search_safe",
+          "start_line": 43,
+          "end_line": 47,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/type_juggling.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 43.177518681s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '43s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 0
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php",
+      "language": "Php",
+      "vuln_type": "Zip Slip",
+      "webscan_findings": [
+        {
+          "function": "extract_upload_vulnerable",
+          "start_line": 9,
+          "end_line": 23,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 8.392595268s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '8s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "extract_upload_safe",
+          "start_line": 26,
+          "end_line": 44,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 33.611960555s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '33s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 20,
+          "message": "Filesystem function copy() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 29,
+          "message": "Filesystem function realpath() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 36,
+          "message": "Filesystem function realpath() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php"
+        },
+        {
+          "code": "PHPCS_SecurityAudit.BadFunctions.FilesystemFunctions.WarnFilesystem",
+          "vuln_type": "SSRF / Path Traversal",
+          "severity": "WARNING",
+          "line": 36,
+          "message": "Filesystem function dirname() detected with dynamic parameter",
+          "filename": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/zip_slip.php"
+        }
+      ],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 0
+    },
+    {
+      "filepath": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/response_splitting.php",
+      "language": "Php",
+      "vuln_type": "HTTP Response Splitting",
+      "webscan_findings": [
+        {
+          "function": "redirect_after_login_vulnerable",
+          "start_line": 9,
+          "end_line": 16,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/response_splitting.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 58.529005284s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '58s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "set_language_cookie_vulnerable",
+          "start_line": 18,
+          "end_line": 24,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/response_splitting.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 23.371577533s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '23s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "redirect_after_login_safe",
+          "start_line": 27,
+          "end_line": 39,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/response_splitting.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 48.602334478s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '48s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        },
+        {
+          "function": "set_language_cookie_safe",
+          "start_line": 41,
+          "end_line": 48,
+          "file": "/home/nayeem/UIU/13th trimester/CS/WEBSCAN/test_files/php/response_splitting.php",
+          "vulnerable": false,
+          "vuln_type": null,
+          "line_number": null,
+          "severity": "None",
+          "description": "Analysis failed: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 13.67762447s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '500'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '13s'}]}}",
+          "fix": null,
+          "owasp_category": null
+        }
+      ],
+      "tool_findings": [],
+      "model": "gemini-3.1-flash-lite",
+      "total_tokens": 0
+    }
+  ]
+}
