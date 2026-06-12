@@ -1,0 +1,143 @@
+{
+    "webscan_metrics": {
+        "precision": 100.0,
+        "recall": 100.0,
+        "f1_score": 100.0
+    },
+    "bandit_metrics": {
+        "precision": 40.0,
+        "recall": 33.3,
+        "f1_score": 36.4
+    },
+    "webscan_totals": {
+        "detected": 6,
+        "ground_truth": 6,
+        "false_positives": 0
+    },
+    "bandit_totals": {
+        "detected": 2,
+        "ground_truth": 6,
+        "false_positives": 3
+    },
+    "file_results": [
+        {
+            "file": "dvwa_python/sqli.py",
+            "webscan": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 0,
+                "detected_list": [
+                    {
+                        "function": "get_user",
+                        "vuln_type": "SQL Injection"
+                    }
+                ],
+                "missed_list": [],
+                "fp_list": []
+            },
+            "bandit": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 0
+            }
+        },
+        {
+            "file": "dvwa_python/xss_reflected.py",
+            "webscan": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 0,
+                "detected_list": [
+                    {
+                        "function": "render_hello",
+                        "vuln_type": "XSS"
+                    }
+                ],
+                "missed_list": [],
+                "fp_list": []
+            },
+            "bandit": {
+                "total_ground_truth": 1,
+                "detected": 0,
+                "missed": 1,
+                "false_positives": 0
+            }
+        },
+        {
+            "file": "dvwa_python/xss_stored.py",
+            "webscan": {
+                "total_ground_truth": 2,
+                "detected": 2,
+                "missed": 0,
+                "false_positives": 0,
+                "detected_list": [
+                    {
+                        "function": "display_comments",
+                        "vuln_type": "XSS"
+                    },
+                    {
+                        "function": "store_comment",
+                        "vuln_type": "SQL Injection"
+                    }
+                ],
+                "missed_list": [],
+                "fp_list": []
+            },
+            "bandit": {
+                "total_ground_truth": 2,
+                "detected": 0,
+                "missed": 2,
+                "false_positives": 0
+            }
+        },
+        {
+            "file": "dvwa_python/csrf.py",
+            "webscan": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 0,
+                "detected_list": [
+                    {
+                        "function": "change_password",
+                        "vuln_type": "CSRF"
+                    }
+                ],
+                "missed_list": [],
+                "fp_list": []
+            },
+            "bandit": {
+                "total_ground_truth": 1,
+                "detected": 0,
+                "missed": 1,
+                "false_positives": 0
+            }
+        },
+        {
+            "file": "dvwa_python/command_injection.py",
+            "webscan": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 0,
+                "detected_list": [
+                    {
+                        "function": "ping_host",
+                        "vuln_type": "Command Injection"
+                    }
+                ],
+                "missed_list": [],
+                "fp_list": []
+            },
+            "bandit": {
+                "total_ground_truth": 1,
+                "detected": 1,
+                "missed": 0,
+                "false_positives": 3
+            }
+        }
+    ]
+}

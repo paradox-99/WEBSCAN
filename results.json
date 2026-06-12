@@ -1,0 +1,68 @@
+[
+    {
+        "vulnerable": true,
+        "vuln_type": "SQL Injection",
+        "line_number": 11,
+        "severity": "High",
+        "explanation": "The function uses an f-string to insert user input directly into a SQL query, allowing an attacker to manipulate the query structure.",
+        "fix": "Use parameterized queries (e.g., cursor.execute('SELECT * FROM users WHERE username=? AND password=?', (username, password))) to safely handle user input.",
+        "function_name": "login",
+        "start_line": 8,
+        "end_line": 14
+    },
+    {
+        "vulnerable": true,
+        "vuln_type": "Cross-Site Scripting (XSS)",
+        "line_number": 18,
+        "severity": "High",
+        "explanation": "The function directly embeds user-provided input into the HTML response without sanitization or escaping, allowing for arbitrary script execution.",
+        "fix": "Use a secure templating engine like Jinja2 with auto-escaping enabled or use a library like markupsafe to escape the name variable before rendering.",
+        "function_name": "render_profile",
+        "start_line": 16,
+        "end_line": 19
+    },
+    {
+        "vulnerable": true,
+        "vuln_type": "Command Injection",
+        "line_number": 23,
+        "severity": "High",
+        "explanation": "The function uses shell=True and f-string interpolation to construct a system command with unsanitized user input, allowing attackers to execute arbitrary shell commands.",
+        "fix": "Use the subprocess module with shell=False and pass the command and arguments as a list to avoid shell execution.",
+        "function_name": "ping_host",
+        "start_line": 21,
+        "end_line": 24
+    },
+    {
+        "vulnerable": true,
+        "vuln_type": "Server-Side Request Forgery (SSRF)",
+        "line_number": 28,
+        "severity": "High",
+        "explanation": "The function directly passes user-supplied input to requests.get() without validation, allowing an attacker to make arbitrary requests from the server.",
+        "fix": "Implement an allowlist of permitted domains or validate that the URL does not resolve to internal network addresses before fetching.",
+        "function_name": "fetch_url",
+        "start_line": 26,
+        "end_line": 29
+    },
+    {
+        "vulnerable": true,
+        "vuln_type": "Cryptographically Broken Algorithm",
+        "line_number": 33,
+        "severity": "High",
+        "explanation": "The function uses MD5, which is a cryptographically broken hash function vulnerable to collision attacks and fast brute-forcing.",
+        "fix": "Use a secure, slow hashing algorithm like Argon2 or bcrypt with a unique salt to hash passwords.",
+        "function_name": "hash_password",
+        "start_line": 31,
+        "end_line": 34
+    },
+    {
+        "vulnerable": false,
+        "vuln_type": null,
+        "line_number": null,
+        "severity": null,
+        "explanation": "The function performs a simple addition operation on two inputs and does not interact with external systems, databases, or user interfaces.",
+        "fix": null,
+        "function_name": "safe_function",
+        "start_line": 36,
+        "end_line": 38
+    }
+]
