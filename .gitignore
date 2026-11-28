@@ -1,0 +1,20 @@
+.venv
+*.pyc
+*.pyo
+*.pyd
+__pycache__/
+
+# Secrets — use .env.example as the template
+.env
+!.env.example
+
+# Tool runtime artifacts
+uploads/
+.webscan_cache/
+webscan_report.pdf
+webscan_result.json
+
+# Local editor / assistant settings
+.claude/
+.vscode/
+.idea/
