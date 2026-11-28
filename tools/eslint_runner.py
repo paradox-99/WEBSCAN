@@ -87,15 +87,56 @@ def _find_plugin() -> str | None:
     return None
 
 
-def _make_config(plugin_path: str) -> str:
-    """Generate an ESLint v9/v10 flat config that loads the security plugin by path."""
+_TS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts")
+
+
+def _find_ts_parser() -> str | None:
+    """The node_modules directory that holds @typescript-eslint/parser.
+
+    Returned as the containing node_modules (not the package dir) because the
+    parser only exposes its entry through package.json `exports`, which Node
+    honours when requiring by package name but not by absolute directory."""
+    for root in _global_node_modules():
+        if (Path(root) / "@typescript-eslint" / "parser" / "package.json").exists():
+            return root
+        # The `typescript-eslint` meta-package bundles the parser.
+        nested = Path(root) / "typescript-eslint" / "node_modules"
+        if (nested / "@typescript-eslint" / "parser" / "package.json").exists():
+            return str(nested)
+    return None
+
+
+def _make_config(plugin_path: str, ts_parser_root: str | None = None) -> str:
+    """Generate an ESLint v9/v10 flat config that loads the security plugin by path.
+
+    ESLint only lints *.js/*.mjs/*.cjs by default, so .jsx and TypeScript files
+    need their own `files` entries (and TypeScript needs its parser) or they are
+    silently skipped as "no matching configuration"."""
+    ts_import = ""
+    if ts_parser_root:
+        anchor = json.dumps(str(Path(ts_parser_root) / "_webscan.js"))
+        ts_import = (f"const tsParser = createRequire({anchor})"
+                     f'("@typescript-eslint/parser");')
+    ts_block = ("""
+  {
+    files: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },""" if ts_parser_root else "")
     return f"""\
 import {{ createRequire }} from "module";
 const require = createRequire(import.meta.url);
 const security = require("{plugin_path}");
+{ts_import}
 
 export default [
   security.configs.recommended,
+  {{
+    files: ["**/*.jsx"],
+    languageOptions: {{ parserOptions: {{ ecmaFeatures: {{ jsx: true }} }} }},
+  }},{ts_block}
   {{
     rules: {{
       "security/detect-child-process": "warn",
@@ -126,12 +167,19 @@ def run(filepath: str) -> list[dict]:
     if plugin_path is None:
         return [{"error": "eslint-plugin-security not installed (npm install -g eslint-plugin-security)"}]
 
+    ts_parser_root = None
+    if filepath.lower().endswith(_TS_SUFFIXES):
+        ts_parser_root = _find_ts_parser()
+        if ts_parser_root is None:
+            return [{"error": "@typescript-eslint/parser not installed, needed for "
+                              "TypeScript (npm install -g @typescript-eslint/parser)"}]
+
     abs_filepath = str(Path(filepath).resolve())
     file_dir = str(Path(filepath).resolve().parent)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         cfg_path = Path(tmpdir) / "eslint.config.mjs"
-        cfg_path.write_text(_make_config(plugin_path))
+        cfg_path.write_text(_make_config(plugin_path, ts_parser_root))
 
         env = os.environ.copy()
         if _NVM_BIN:
