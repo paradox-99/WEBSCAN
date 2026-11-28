@@ -1,7 +1,12 @@
 import re
 from pathlib import Path
 
-from core.chunk_select import is_trivial_body, select
+from core.chunk_select import (
+    is_trivial_body,
+    php_top_level_is_trivial,
+    select,
+    top_level_chunk,
+)
 
 
 _FUNC_PATTERN = re.compile(
@@ -26,6 +31,8 @@ def extract_chunks(filepath: str) -> list[dict]:
     source = Path(filepath).read_text(encoding="utf-8")
     lines = source.splitlines()
     chunks: list[dict] = []
+    spans: list[tuple[int, int]] = []
+    hidden: list[tuple[int, int]] = []
 
     for match in _FUNC_PATTERN.finditer(source):
         name = match.group(1)
@@ -49,6 +56,8 @@ def extract_chunks(filepath: str) -> list[dict]:
                     break
 
         end_line = source[:end_pos].count("\n") + 1
+        spans.append((start_line, end_line))
+        hidden.append((source[:brace_pos].count("\n") + 2, end_line - 1))
 
         code = "\n".join(lines[start_line - 1 : end_line])
         is_route = bool(_SUPERGLOBAL_RE.search(code))
@@ -65,4 +74,15 @@ def extract_chunks(filepath: str) -> list[dict]:
             chunk["entry_kind"] = "superglobal"
         chunks.append(chunk)
 
-    return select(chunks)
+    chunks = select(chunks)
+    # Plain PHP scripts often have no functions at all: the request handling
+    # is the file itself. Added after select, whose containment rule would
+    # otherwise let this whole-file chunk swallow short functions.
+    top = top_level_chunk(filepath, lines, spans, hidden)
+    if top and not php_top_level_is_trivial(lines, top["lines"]):
+        covered = "\n".join(lines[i - 1] for i in top["lines"])
+        if _SUPERGLOBAL_RE.search(covered):
+            top["is_route"] = True
+            top["entry_kind"] = "superglobal"
+        chunks.append(top)
+    return chunks

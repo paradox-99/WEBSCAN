@@ -147,6 +147,14 @@ def _relpath(path: str, roots: list[Path]) -> str:
     return p.name
 
 
+def _chunk_touches(chunk: dict, changed) -> bool:
+    # A top-level chunk spans the file but owns only the lines outside its
+    # functions: an edit inside a function body is not a top-level change.
+    if chunk.get("lines") is not None and changed is not None:
+        return not set(chunk["lines"]).isdisjoint(changed)
+    return touches(chunk["start_line"], chunk["end_line"], changed)
+
+
 def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
     """Collect the supported source files under `paths` and split them into
     function chunks — everything a scan does before calling a model. Shared
@@ -190,7 +198,7 @@ def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
             extract = get_chunker(language)
             for c in extract(str(path)):
                 functions_in_changed_files += 1
-                if only is not None and not touches(c["start_line"], c["end_line"], changed):
+                if only is not None and not _chunk_touches(c, changed):
                     continue
                 c["language"] = language
                 chunks.append(c)
@@ -373,13 +381,23 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     # line is nearest to it, so with several findings per function a Bandit
     # subprocess warning corroborates the command injection, not the SQLi
     # three lines up. Ties go to every tied finding.
-    by_function: dict[tuple[str, int], list[dict]] = {}
+    # Lines each chunk owns, where that is not simply start..end (top-level
+    # chunks). Keyed like findings are grouped: file, function, first line.
+    owned = {(str(Path(c["file"]).resolve()), c["name"], c["start_line"]): set(c["lines"])
+             for c in chunks if c.get("lines") is not None}
+
+    def owns(f: dict, line: int) -> bool:
+        lines = owned.get((f["abs_file"], f["function"], f["start_line"]))
+        if lines is not None:
+            return line in lines
+        return f["start_line"] <= line <= f["end_line"]
+
+    by_function: dict[tuple[str, str, int], list[dict]] = {}
     for f in findings:
-        by_function.setdefault((f["abs_file"], f["start_line"]), []).append(f)
-    for (abs_file, _), group in by_function.items():
-        lo, hi = group[0]["start_line"], group[0]["end_line"]
+        by_function.setdefault((f["abs_file"], f["function"], f["start_line"]), []).append(f)
+    for (abs_file, _, _), group in by_function.items():
         for b in baseline_by_file.get(abs_file, []):
-            if b["line"] is None or not (lo <= b["line"] <= hi):
+            if b["line"] is None or not owns(group[0], b["line"]):
                 continue
             best = min(abs(f["line"] - b["line"]) for f in group)
             tag = f"{b['tool']} {b['rule']}".strip()
@@ -437,7 +455,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     covered: set[tuple[str, int]] = set()
     for f in findings:
         for b in baseline_by_file.get(f["abs_file"], []):
-            if b["line"] is not None and f["start_line"] <= b["line"] <= f["end_line"]:
+            if b["line"] is not None and f.get("source") == "webscan" and owns(f, b["line"]):
                 covered.add((f["abs_file"], b["line"]))
 
     for abs_file, items in baseline_by_file.items():

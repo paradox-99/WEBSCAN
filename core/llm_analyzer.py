@@ -130,6 +130,14 @@ def _build_prompt(chunk: dict, language: str) -> str:
                 "attacker-controlled. Weigh that heavily when judging authentication, "
                 "authorization and input-handling issues.\n"
             )
+    if chunk.get("kind") == "top-level":
+        entry_hint += (
+            "\nThis is not one function: it is the file's top-level code — module "
+            "statements, configuration, class attributes, decorators. Function bodies "
+            "are collapsed to '...' and analysed separately, so do not report on what "
+            "they might contain. Each line starts with its real line number "
+            "('12| code'); use those numbers for line_number.\n"
+        )
     if chunk.get("context"):
         # e.g. class-level guards that protect this method but sit outside it.
         entry_hint += f"\nContext outside the function: {chunk['context']}\n"

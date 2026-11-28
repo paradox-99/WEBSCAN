@@ -10,6 +10,7 @@ Findings are not silently deleted. A dismissed finding keeps its reasoning and
 stays available behind a toggle in the UI, because a confident model is still
 sometimes wrong in both directions.
 """
+from core.chunk_select import TOP_LEVEL
 from core.llm_analyzer import call_model
 from core.ratelimit import RateLimiter
 
@@ -27,10 +28,14 @@ def confidence_rank(conf: str) -> int:
 
 
 def build_prompt(finding: dict, code: str, language: str) -> str:
+    what = f"{language.upper()} function"
+    if finding.get("function") == TOP_LEVEL:
+        what = (f"{language.upper()} file's top-level code (function bodies are collapsed "
+                "to '...' and were reviewed separately; each line starts with its line number)")
     return f"""You are a senior application security engineer reviewing a junior auditor's report.
 Be skeptical. Your job is to reject findings that would waste a developer's time.
 
-The auditor flagged this {language.upper()} function:
+The auditor flagged this {what}:
 
 ```{language}
 {code}

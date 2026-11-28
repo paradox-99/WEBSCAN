@@ -26,6 +26,7 @@ import re
 import time
 
 from core import history
+from core.chunk_select import TOP_LEVEL, numbered_lines
 from core.compare import vuln_family
 
 BY_USER, BY_COMMENT = "user", "comment"
@@ -130,6 +131,15 @@ def comment_suppression(finding: dict) -> dict | None:
     of the function (its signature or first decorator) for function-wide
     ignores. Only applies to model findings, whose `code` is the function."""
     if finding.get("source") != "webscan" or not finding.get("code"):
+        return None
+    if finding.get("function") == TOP_LEVEL:
+        # Numbered, with gaps: look lines up by number. No function-wide form.
+        by_no = numbered_lines(finding["code"])
+        line = finding.get("line")
+        for n in (line, (line or 0) - 1):
+            m = _COMMENT_RE.search(by_no.get(n, ""))
+            if m and _comment_kinds_match(m.group(1), finding):
+                return {"by": BY_COMMENT, "reason": (m.group(2) or "").strip(), "line": n}
         return None
     lines = finding["code"].splitlines()
     start = finding.get("start_line") or 1

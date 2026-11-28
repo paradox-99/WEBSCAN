@@ -160,6 +160,11 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
    already inside a larger function. JavaScript and TypeScript files with no functions are
    analysed as a whole; TypeScript files holding only types, and `.d.ts` stubs, are skipped.
+   In Python and PHP, code outside functions (app setup, settings, class attributes, plain
+   PHP scripts) is analysed as one `<top-level>` chunk per file, with function bodies
+   collapsed. Python files whose top level is only imports, constants and similar get no
+   such chunk: strings count only under secret-like names (`SECRET_KEY = "..."`), booleans
+   only under security flags (`DEBUG = True`), and calls only when given variables.
    Route handlers are detected so the model knows which inputs are attacker-controlled —
    Express-style `(req, res)` handlers and `router.get(...)` registrations, plus NestJS
    decorators (`@Get()`, `@Body()`, ...) in TypeScript. Class-level decorators such as

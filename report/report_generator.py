@@ -20,6 +20,8 @@ from reportlab.platypus import (
 )
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 
+from core.chunk_select import TOP_LEVEL, numbered_snippet
+
 # ── Colour palette ─────────────────────────────────────────────────────────────
 C_HIGH   = colors.HexColor("#e74c3c")
 C_MEDIUM = colors.HexColor("#e67e22")
@@ -272,7 +274,10 @@ def _finding_block(n: int, f: dict, styles: dict, compact: bool = False) -> list
         out.append(Paragraph(f"<b>Suggested fix:</b> {_esc(f['fix'])}", styles["Body"]))
 
     if not compact and f.get("code"):
-        snippet = "\n".join(str(f["code"]).splitlines()[:24])
+        if f.get("function") == TOP_LEVEL:
+            snippet = numbered_snippet(str(f["code"]), f.get("line"))
+        else:
+            snippet = "\n".join(str(f["code"]).splitlines()[:24])
         out.append(Spacer(1, 0.1 * cm))
         out.append(Paragraph(
             _esc(snippet).replace("\n", "<br/>").replace(" ", "&nbsp;"),
