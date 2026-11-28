@@ -48,6 +48,7 @@ python cli.py estimate src/                       # cost and time, no scan
 | `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence. |
 | `--backend`, `--model` | Pick the model for this run. |
 | `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Bandit/ESLint/PHPCS cross-check, or the cache. |
+| `--include-tests` | Also scan test files, which are skipped by default (see below). |
 | `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
 | `--repo-root DIR` | SARIF paths are made relative to this (default: current directory). |
 | `--diff REF` | Only functions changed since a git branch, tag or commit (see [Scanning only changed code](#scanning-only-changed-code)). Works with `estimate` too. |
@@ -100,6 +101,7 @@ Add the key under **Settings → Secrets and variables → Actions**. A full exa
 | `fail-on` | `high` | Fail the job on findings at least this severe (`none` never fails). |
 | `min-confidence` | `uncertain` | Drop findings below this confidence. |
 | `verify` / `baselines` | `true` | Verification pass / Bandit cross-check. |
+| `include-tests` | `false` | Also scan test files. |
 | `upload-sarif` | `true` | Upload to code scanning. |
 | `cache` | `true` | Keep model results between runs, so each run only pays for changed functions. |
 | `rpm`, `concurrency` | `30`, `6` | Raise `rpm` on a paid key. |
@@ -159,7 +161,11 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    TypeScript `tree-sitter`, PHP regex + brace matching). One- and two-line functions are
    analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
    already inside a larger function. TypeScript files holding only types, and `.d.ts`
-   stubs, are skipped.
+   stubs, are skipped. So are **test files** unless you ask for them ("Include test files",
+   `--include-tests`): `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` / `*.spec.*` /
+   `*.cy.*`, `*Test.php`, and anything under `tests/`, `__tests__/`, `spec/`, `e2e/`,
+   `cypress/` or `__mocks__/`. Tests are not deployed, are full of fake secrets, and are often
+   half a project's functions. Pointing a scan at a tests folder or file scans it anyway.
    Route handlers are detected so the model knows which inputs are attacker-controlled —
    Express-style `(req, res)` handlers and `router.get(...)` registrations, plus NestJS
    decorators (`@Get()`, `@Body()`, ...) in TypeScript. Class-level decorators such as

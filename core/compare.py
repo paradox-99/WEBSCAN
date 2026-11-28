@@ -16,6 +16,8 @@ word-for-word identical and match in the first pass.
 """
 import re
 
+from core.paths import is_test_path
+
 DISMISSED = "dismissed"
 
 # Ordered: the first family whose keywords appear in the name wins, so more
@@ -124,6 +126,15 @@ def compare(base: dict, head: dict) -> dict:
         base_f = [f for f in base_f if _in_scope(f, scope)]
         head_f = [f for f in head_f if _in_scope(f, scope)]
 
+    # Same for test files: if either scan skipped them, their findings in the
+    # other are "not scanned", not fixed or new. Scans made before tests were
+    # skipped by default have no flag, and included them.
+    tests_excluded = not all((r.get("meta") or {}).get("include_tests", True)
+                             for r in (base, head))
+    if tests_excluded:
+        base_f = [f for f in base_f if not is_test_path(f.get("file", ""))]
+        head_f = [f for f in head_f if not is_test_path(f.get("file", ""))]
+
     file_map = _align_files({f["file"] for f in base_f}, {f["file"] for f in head_f})
 
     def head_key_file(f):
@@ -198,4 +209,5 @@ def compare(base: dict, head: dict) -> dict:
                         and it.get("severity") == "High"),
     }
     summary["partial"] = bool(scopes)
+    summary["tests_excluded"] = tests_excluded
     return {"items": items, "summary": summary}

@@ -240,6 +240,12 @@ def _md(s) -> str:
     return str(s or "").replace("|", "\\|").replace("\n", " ")
 
 
+def tests_note(meta: dict) -> str:
+    """' (12 test files skipped)', or '' when none were."""
+    n = meta.get("tests_skipped") or 0
+    return f" ({n} test file{'s' if n != 1 else ''} skipped)" if n else ""
+
+
 def to_markdown(result: dict, findings: list[dict], fail_on: str = "high",
                 limit: int = 50, repo_root: str | Path | None = None) -> str:
     meta, stats = result.get("meta", {}), result.get("stats", {})
@@ -253,8 +259,8 @@ def to_markdown(result: dict, findings: list[dict], fail_on: str = "high",
         + (f" · {stats.get('dismissed', 0)} dismissed by verification" if stats.get("dismissed") else "")
         + (f" · {stats.get('suppressed', 0)} marked false positive" if stats.get("suppressed") else ""),
         "",
-        f"{meta.get('functions_analysed', 0)} functions in {meta.get('files_scanned', 0)} files · "
-        f"`{meta.get('model', '')}` · {meta.get('duration_seconds', 0)}s · "
+        f"{meta.get('functions_analysed', 0)} functions in {meta.get('files_scanned', 0)} files"
+        f"{tests_note(meta)} · `{meta.get('model', '')}` · {meta.get('duration_seconds', 0)}s · "
         f"{meta.get('tokens_total', 0):,} tokens"
         + (f" · {meta.get('cache_hits')} from cache" if meta.get("cache_hits") else ""),
     ]
@@ -290,8 +296,8 @@ def to_text(result: dict, findings: list[dict], color: bool = False,
     out = []
     cost = actual_cost(meta)
     out.append(c("WEBSCAN", "bold") + c(
-        f"  {meta.get('functions_analysed', 0)} functions in {meta.get('files_scanned', 0)} files · "
-        f"{meta.get('model', '')} · {meta.get('duration_seconds', 0)}s · "
+        f"  {meta.get('functions_analysed', 0)} functions in {meta.get('files_scanned', 0)} files"
+        f"{tests_note(meta)} · {meta.get('model', '')} · {meta.get('duration_seconds', 0)}s · "
         f"{meta.get('tokens_total', 0):,} tokens"
         + (f" (~${cost:.3f})" if cost else "")
         + (f" · {meta.get('cache_hits')} cached" if meta.get("cache_hits") else ""), "dim"))

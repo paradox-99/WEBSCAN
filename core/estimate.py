@@ -134,13 +134,15 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
 
 
 def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
-             concurrency: int = 6, rpm: int = 30, diff_base: str | None = None) -> dict:
+             concurrency: int = 6, rpm: int = 30, diff_base: str | None = None,
+             include_tests: bool = False) -> dict:
     """Estimate for every backend that has an API key configured.
 
     With `diff_base`, only functions changed since that git ref are counted,
     exactly as a `--diff` scan would select them."""
     changes = changed_lines(paths, diff_base) if diff_base else None
-    g = gather(paths, only=changes["lines"] if changes else None)
+    g = gather(paths, only=changes["lines"] if changes else None,
+               include_tests=include_tests)
     per_backend = [
         _one(b["backend"], b["model"], g["chunks"], verify, use_cache, concurrency, rpm)
         for b in available_backends() if b["configured"]
@@ -148,6 +150,7 @@ def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
     return {
         "files": len(g["source_files"]),
         "files_skipped": g["skipped"],
+        "tests_skipped": g["tests_skipped"],
         "functions": len(g["chunks"]),
         "parse_errors": g["parse_errors"][:5],
         "verify": verify,

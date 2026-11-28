@@ -55,6 +55,8 @@ class ScanOptions:
     suppressions: list = field(default_factory=list)
     # Scan only code changed since this git ref (branch, tag or commit).
     diff_base: str | None = None
+    # Test files (core.paths.is_test_path) are skipped unless this is set.
+    include_tests: bool = False
 
 
 @dataclass
@@ -155,7 +157,8 @@ def _chunk_touches(chunk: dict, changed) -> bool:
     return touches(chunk["start_line"], chunk["end_line"], changed)
 
 
-def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
+def gather(paths: list[str], on_file=None, only: dict | None = None,
+           include_tests: bool = False) -> dict:
     """Collect the supported source files under `paths` and split them into
     function chunks — everything a scan does before calling a model. Shared
     with the cost estimator so both see exactly the same functions.
@@ -168,13 +171,14 @@ def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
     changed line are kept."""
     roots: list[Path] = []
     source_files: list[Path] = []
-    skipped_total = 0
+    skipped_total = tests_skipped = 0
     for raw_path in paths:
         p = Path(raw_path).resolve()
         roots.append(p if p.is_dir() else p.parent)
-        files, skipped = collect_source_files(str(p))
+        files, skipped, tests = collect_source_files(str(p), include_tests)
         source_files.extend(files)
         skipped_total += skipped
+        tests_skipped += tests
     # De-duplicate while keeping order.
     seen: set[str] = set()
     source_files = [f for f in source_files
@@ -206,6 +210,7 @@ def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
             parse_errors.append(f"{rel}: {exc}")
 
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
+            "tests_skipped": tests_skipped,
             "chunks": chunks, "file_langs": file_langs, "parse_errors": parse_errors,
             "files_in_scope": files_in_scope,
             "functions_in_changed_files": functions_in_changed_files}
@@ -236,8 +241,11 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         changes = diff.changed_lines(paths, opts.diff_base)   # DiffError -> caller
     only = changes["lines"] if changes else None
 
-    g = gather(paths, on_file, only)
+    g = gather(paths, on_file, only, opts.include_tests)
     roots, source_files, skipped_total = g["roots"], g["source_files"], g["skipped"]
+    # Recorded in every result, so a comparison can tell "test findings
+    # gone" apart from "tests not scanned".
+    tests_meta = {"include_tests": opts.include_tests, "tests_skipped": g["tests_skipped"]}
     chunks, file_langs, parse_errors = g["chunks"], g["file_langs"], g["parse_errors"]
 
     scope = None
@@ -262,10 +270,17 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             # Nothing changed is a clean, complete result for a diff scan.
             empty = _empty_result(backend, model, skipped_total, started, None)
             empty["meta"]["scope"] = scope
+            empty["meta"].update(tests_meta)
             return empty
-        return _empty_result(backend, model, skipped_total, started,
-                             "No supported source files found "
-                             "(.py, .js, .jsx, .ts, .tsx, .php).")
+        if g["tests_skipped"]:
+            message = (f"Only test files found ({g['tests_skipped']}); they are skipped "
+                       "by default. Turn on “Include test files” (--include-tests) "
+                       "to scan them.")
+        else:
+            message = "No supported source files found (.py, .js, .jsx, .ts, .tsx, .php)."
+        empty = _empty_result(backend, model, skipped_total, started, message)
+        empty["meta"].update(tests_meta)
+        return empty
 
     # ── 3. Baselines (subprocesses, run alongside) ────────────────────────────
     baseline_by_file: dict[str, list[dict]] = {}
@@ -516,6 +531,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "baselines": opts.baselines,
             "files_scanned": len(source_files),
             "files_skipped": skipped_total,
+            **tests_meta,
             "functions_analysed": len(chunks),
             "functions_failed": functions_failed,
             "parse_failures": len(parse_errors),

@@ -11,6 +11,7 @@ load_dotenv()
 from google import genai
 from google.genai import types as genai_types
 
+from core.paths import TEST_DIRS, is_test_path
 from core.ratelimit import RateLimiter, backoff_delay
 
 # LLM_BACKEND = "gemini" (default) | "groq" | "deepseek"
@@ -545,24 +546,35 @@ _SKIP_SUFFIXES = (".min.js", ".bundle.js", ".min.jsx", ".d.ts", ".d.mts", ".d.ct
 _MAX_FILE_BYTES = int(os.getenv("WEBSCAN_MAX_FILE_BYTES", "200000"))
 
 
-def collect_source_files(root: str) -> tuple[list[Path], int]:
-    """Return (eligible source files, number skipped) under root.
+def collect_source_files(root: str, include_tests: bool = False
+                         ) -> tuple[list[Path], int, int]:
+    """Return (eligible source files, number skipped, test files skipped)
+    under root.
 
-    Accepts a single file as well as a directory.
+    Accepts a single file as well as a directory; a file named directly is
+    scanned even if it is a test.
     """
     root_path = Path(root)
     if root_path.is_file():
         if root_path.suffix.lower() in EXT_MAP:
-            return [root_path], 0
-        return [], 1
+            return [root_path], 0, 0
+        return [], 1, 0
 
+    # Pointing a scan at a tests folder means scanning its tests.
+    include_tests = include_tests or root_path.resolve().name in TEST_DIRS
     files: list[Path] = []
-    skipped = 0
+    skipped = tests = 0
     for path in root_path.rglob("*"):
         if not (path.is_file() and path.suffix.lower() in EXT_MAP):
             continue
-        if any(part in _SKIP_DIRS for part in path.parts):
+        # Only the part below the root: a project kept under ~/build/ or
+        # ~/tests/ must not have every file skipped.
+        rel = path.relative_to(root_path)
+        if any(part in _SKIP_DIRS for part in rel.parts):
             skipped += 1
+            continue
+        if not include_tests and is_test_path(rel):
+            tests += 1
             continue
         try:
             too_big = path.stat().st_size > _MAX_FILE_BYTES
@@ -573,13 +585,13 @@ def collect_source_files(root: str) -> tuple[list[Path], int]:
             skipped += 1
             continue
         files.append(path)
-    return sorted(files), skipped
+    return sorted(files), skipped, tests
 
 
 def analyze_project(project_path: str) -> list[dict]:
     """Recursively scan supported source files under project_path, skipping
     dependency/build/vendor directories, minified bundles, and oversized files."""
-    files, skipped = collect_source_files(project_path)
+    files, skipped, _ = collect_source_files(project_path, include_tests=True)
     results = [analyze_file(str(p), EXT_MAP[p.suffix.lower()]) for p in files]
     if skipped:
         print(f"[WEBSCAN] Skipped {skipped} dependency/build/minified/oversized files")

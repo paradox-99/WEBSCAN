@@ -189,6 +189,7 @@ def _options_from_form() -> ScanOptions:
         baselines=request.form.get("baselines", "true") == "true",
         use_cache=request.form.get("cache", "true") == "true",
         backend=request.form.get("backend") or None,
+        include_tests=request.form.get("tests") == "true",
     )
     try:
         opts.concurrency = max(1, min(24, int(request.form.get("concurrency", 8))))
@@ -275,7 +276,7 @@ def api_prepare():
     try:
         est = estimate_cost(paths, verify=opts.verify, use_cache=opts.use_cache,
                             concurrency=opts.concurrency, rpm=opts.rpm,
-                            diff_base=opts.diff_base)
+                            diff_base=opts.diff_base, include_tests=opts.include_tests)
     except Exception as exc:                           # noqa: BLE001
         _remove_workdir(str(workdir))
         app.logger.exception("Estimate failed")
@@ -283,7 +284,7 @@ def api_prepare():
     with _live_lock:
         _prepared[job_id] = {"created": time.time(), "workdir": workdir,
                              "paths": paths, "label": label, "rejected": rejected,
-                             "diff": opts.diff_base}
+                             "diff": opts.diff_base, "tests": opts.include_tests}
     return jsonify({"prepare_id": job_id, "target": label, "rejected": rejected,
                     "estimate": est})
 
@@ -312,6 +313,7 @@ def api_scan():
         label, rejected = prepared["label"], prepared["rejected"]
         # Scan exactly what was estimated.
         opts.diff_base = prepared["diff"]
+        opts.include_tests = prepared["tests"]
     else:
         job_id = uuid.uuid4().hex[:12]
         staged, err = _stage_request(job_id)
@@ -325,6 +327,7 @@ def api_scan():
 
     options = {
         "diff": opts.diff_base,
+        "include_tests": opts.include_tests,
         "verify": opts.verify,
         "baselines": opts.baselines,
         "cache": opts.use_cache,

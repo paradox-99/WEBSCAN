@@ -103,7 +103,7 @@ def cmd_scan(args) -> int:
 
     opts = ScanOptions(verify=not args.no_verify, baselines=not args.no_baselines,
                        use_cache=not args.no_cache, backend=args.backend, model=args.model,
-                       diff_base=args.diff)
+                       diff_base=args.diff, include_tests=args.include_tests)
     if args.concurrency:
         opts.concurrency = args.concurrency
     if args.rpm:
@@ -142,7 +142,7 @@ def cmd_scan(args) -> int:
         history.create(sid, target, meta.get("backend"), meta.get("model"),
                        {"verify": opts.verify, "baselines": opts.baselines,
                         "cache": opts.use_cache, "concurrency": opts.concurrency,
-                        "source": "cli"}, [])
+                        "include_tests": opts.include_tests, "source": "cli"}, [])
         history.finish(sid, result)
 
     findings = formats.select(result, args.min_confidence, args.include_dismissed,
@@ -212,7 +212,8 @@ def cmd_estimate(args) -> int:
         est = estimate([str(Path(p).resolve()) for p in args.paths],
                        verify=not args.no_verify, use_cache=not args.no_cache,
                        concurrency=args.concurrency or defaults.concurrency,
-                       rpm=args.rpm or defaults.rpm, diff_base=args.diff)
+                       rpm=args.rpm or defaults.rpm, diff_base=args.diff,
+                       include_tests=args.include_tests)
     except DiffError as exc:
         _err(f"--diff {args.diff}: {exc}")
         return 2
@@ -227,8 +228,11 @@ def cmd_estimate(args) -> int:
             print("Nothing to scan.")
             return 0
     else:
+        skipped = [f"{est['files_skipped']} skipped"] if est["files_skipped"] else []
+        if est.get("tests_skipped"):
+            skipped.append(f"{est['tests_skipped']} test files skipped; --include-tests to scan")
         print(f"{est['functions']} functions in {est['files']} files"
-              + (f" ({est['files_skipped']} skipped)" if est["files_skipped"] else ""))
+              + (f" ({', '.join(skipped)})" if skipped else ""))
     if not est["backends"]:
         _err("no model has an API key configured")
         return 2
@@ -271,6 +275,9 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--no-verify", action="store_true",
                         help="skip the second-pass exploitability check")
         sp.add_argument("--no-cache", action="store_true", help="ignore cached results")
+        sp.add_argument("--include-tests", action="store_true",
+                        help="also scan test files (test_*.py, *.test.ts, *Test.php, "
+                             "tests/ and __tests__/ folders...), skipped by default")
         sp.add_argument("--concurrency", type=int, help="parallel model calls (default 6)")
         sp.add_argument("--rpm", type=int, help="request budget per minute (default 30)")
 

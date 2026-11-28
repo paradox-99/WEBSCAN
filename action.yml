@@ -44,6 +44,9 @@ inputs:
   baselines:
     description: Cross-check with Bandit (installed) and ESLint/PHPCS (if present on the runner).
     default: "true"
+  include-tests:
+    description: Also scan test files (test_*.py, *.test.ts, *Test.php, tests/ folders...), skipped by default.
+    default: "false"
   upload-sarif:
     description: Upload results to GitHub code scanning (needs `security-events write` permission).
     default: "true"
@@ -118,6 +121,7 @@ runs:
         IN_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         IN_VERIFY: ${{ inputs.verify }}
         IN_BASELINES: ${{ inputs.baselines }}
+        IN_INCLUDE_TESTS: ${{ inputs.include-tests }}
         IN_SARIF: ${{ inputs.sarif-file }}
         IN_CACHE: ${{ inputs.cache }}
         IN_CONCURRENCY: ${{ inputs.concurrency }}
@@ -147,6 +151,7 @@ runs:
         [ -n "$IN_MODEL" ] && args+=(--model "$IN_MODEL")
         [ "$IN_VERIFY" = "true" ] || args+=(--no-verify)
         [ "$IN_BASELINES" = "true" ] || args+=(--no-baselines)
+        [ "$IN_INCLUDE_TESTS" = "true" ] && args+=(--include-tests)
         [ "$IN_CACHE" = "true" ] || args+=(--no-cache)
         [ -n "$IN_CONCURRENCY" ] && args+=(--concurrency "$IN_CONCURRENCY")
         [ -n "$IN_RPM" ] && args+=(--rpm "$IN_RPM")

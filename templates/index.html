@@ -283,6 +283,11 @@
       <label for="use-cache">Use cache</label>
     </div>
     <div class="opt">
+      <input type="checkbox" id="include-tests">
+      <label for="include-tests">Include test files</label>
+      <span class="hint">test_*.py, *.test.ts, tests/…</span>
+    </div>
+    <div class="opt">
       <input type="checkbox" id="show-estimate" checked>
       <label for="show-estimate">Show cost estimate first</label>
     </div>
@@ -486,6 +491,7 @@ function scanOptions(fd, backend){
   fd.append('verify',   $('verify').checked);
   fd.append('baselines',$('baselines').checked);
   fd.append('cache',    $('use-cache').checked);
+  fd.append('tests',    $('include-tests').checked);
   fd.append('backend',  backend || $('backend').value);
   fd.append('concurrency', $('concurrency').value);
   return fd;
@@ -564,7 +570,7 @@ function renderEstimate(){
     ? `${diffNote}nothing has changed in the scanned files — there is nothing to scan.`
     : `${diffNote}<b>${e.functions}</b> function${e.functions===1?'':'s'}${e.diff
         ? ` (of ${e.diff.functions_in_changed_files} in the changed files)` : ''} in
-    <b>${e.files}</b> ${e.diff ? 'changed ' : ''}file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}.
+    <b>${e.files}</b> ${e.diff ? 'changed ' : ''}file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}${e.tests_skipped ? ` · ${e.tests_skipped} test file${e.tests_skipped===1?'':'s'} skipped` : ''}.
     ${cachedAll ? 'Everything is cached — this scan costs nothing.' :
       'Cached functions are free; the rest cost one model call each' +
       (e.verify ? ', plus a verification call per finding.' : '.')}`;
@@ -933,6 +939,7 @@ function render(){
     <span>${esc(m.model)}</span>
     <span>verification ${m.verified ? 'on' : 'off'}</span>
     <span>${m.files_skipped} file(s) skipped</span>
+    ${m.tests_skipped ? `<span>${m.tests_skipped} test file(s) skipped</span>` : ''}
     ${m.scope ? `<span><b>changed code only</b> since <code>${esc(m.scope.base)}</code>:
       ${m.scope.functions_selected} of ${m.scope.functions_in_changed_files} functions in
       ${m.scope.files_changed} changed file(s)</span>` : ''}
