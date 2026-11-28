@@ -76,9 +76,92 @@ def _esprima_trivial(node, source: str) -> bool:
     return is_trivial_body(text)
 
 
-def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], source: str):
+# Same receivers and verbs as _REGISTER_PATTERN and the TypeScript chunker.
+_ROUTER_RECEIVER = re.compile(r"^(?:app|router|route|api|server)\w*$")
+_ROUTER_VERBS = {"get", "post", "put", "delete", "patch", "all", "use", "ws"}
+
+
+def _src(node, source: str) -> str:
+    """Source text of a node, on one line: it ends up in a chunk name."""
+    rng = (node or {}).get("range")
+    return " ".join(source[rng[0]:rng[1]].split()) if rng else ""
+
+
+def _key_name(key, computed: bool, source: str) -> str:
+    """Property / method key: `getUser`, `'get-user'`, `[Symbol.iterator]`."""
+    key = key or {}
+    if not computed and key.get("type") == "Identifier":
+        return key.get("name", "")
+    if key.get("type") == "Literal":
+        return str(key.get("value", ""))
+    text = _src(key, source)
+    return f"[{text}]" if text else ""
+
+
+def _route_call_label(call: dict, source: str) -> str | None:
+    """For `router.post('/login', ...)` return 'POST /login', else None."""
+    callee = call.get("callee") or {}
+    if callee.get("type") != "MemberExpression" or callee.get("computed"):
+        return None
+    receiver = (callee.get("object") or {}).get("name") or ""
+    verb = (callee.get("property") or {}).get("name") or ""
+    if not (_ROUTER_RECEIVER.match(receiver) and verb in _ROUTER_VERBS):
+        return None
+    args = call.get("arguments") or []
+    path = ""
+    if args and args[0].get("type") in ("Literal", "TemplateLiteral"):
+        path = _src(args[0], source).strip("'\"`")
+    return f"{verb.upper()} {path}".strip()
+
+
+def _function_name(fn: dict, ancestors: list[dict], source: str) -> tuple[str, bool]:
+    """Return (display name, registered inline as a route callback).
+
+    Arrow functions and function expressions have no name of their own, so
+    they take the name of what holds them, as in the TypeScript chunker."""
+    own = (fn.get("id") or {}).get("name")
+    if own:
+        return own, False
+    parent = ancestors[-1] if ancestors else {}
+    ptype = parent.get("type")
+
+    if ptype == "VariableDeclarator" and parent.get("init") is fn:
+        return (parent.get("id") or {}).get("name") or "<anonymous>", False
+    if ptype == "Property" and parent.get("value") is fn:
+        return _key_name(parent.get("key"), parent.get("computed"), source) or "<anonymous>", False
+    if ptype == "MethodDefinition":
+        method = _key_name(parent.get("key"), parent.get("computed"), source)
+        cls = next((a for a in reversed(ancestors)
+                    if a.get("type") in ("ClassDeclaration", "ClassExpression")), {})
+        cls_name = (cls.get("id") or {}).get("name")
+        if not cls_name and len(ancestors) > 3:
+            # `const Foo = class { ... }`: Class > ClassBody > MethodDefinition
+            holder = ancestors[-4]
+            if holder.get("type") == "VariableDeclarator":
+                cls_name = (holder.get("id") or {}).get("name")
+        name = f"{cls_name}.{method}" if cls_name and method else method
+        return name or "<anonymous>", False
+    if ptype == "AssignmentExpression" and parent.get("right") is fn:
+        # `exports.getUser = ...`, `module.exports.login = ...`
+        return _src(parent.get("left"), source) or "<anonymous>", False
+    if ptype in ("CallExpression", "NewExpression") and any(
+            a is fn for a in parent.get("arguments") or []):
+        label = _route_call_label(parent, source)
+        if label:
+            return label, True
+        # `const login = asyncHandler(async (req, res) => {...})`
+        holder = ancestors[-2] if len(ancestors) > 1 else {}
+        if holder.get("type") == "VariableDeclarator" and holder.get("init") is parent:
+            return (holder.get("id") or {}).get("name") or "<anonymous>", False
+    return "<anonymous>", False
+
+
+def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], source: str,
+                  ancestors: list[dict] | None = None):
     if node is None:
         return
+    if ancestors is None:
+        ancestors = []
     if isinstance(node, dict):
         ntype = node.get("type", "")
         if ntype in ("FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"):
@@ -94,8 +177,8 @@ def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], sou
                 for p in params:
                     if p.get("type") == "Identifier":
                         param_names.append({"name": p.get("name", "")})
-                name = (node.get("id") or {}).get("name") or "<anonymous>"
-                is_route = _is_route_handler(param_names)
+                name, inline_route = _function_name(node, ancestors, source)
+                is_route = inline_route or _is_route_handler(param_names)
                 chunk = {
                     "name": name,
                     "start_line": start,
@@ -108,12 +191,14 @@ def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], sou
                 if is_route:
                     chunk["entry_kind"] = "route"
                 chunks.append(chunk)
+        ancestors.append(node)
         for v in node.values():
             if isinstance(v, (dict, list)):
-                _walk_esprima(v, lines, filepath, chunks, source)
+                _walk_esprima(v, lines, filepath, chunks, source, ancestors)
+        ancestors.pop()
     elif isinstance(node, list):
         for item in node:
-            _walk_esprima(item, lines, filepath, chunks, source)
+            _walk_esprima(item, lines, filepath, chunks, source, ancestors)
 
 
 def _chunk_with_esprima(source: str, filepath: str) -> list[dict]:
