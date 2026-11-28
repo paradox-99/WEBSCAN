@@ -20,7 +20,7 @@ _BACKEND = os.getenv("LLM_BACKEND", "gemini").lower()
 _TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))
 
 # Gemini config
-_GEMINI_MODEL = os.getenv("LLM_MODEL", "gemini-2.0-flash-lite")
+_GEMINI_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 _gemini_client: genai.Client | None = None
 
 # Groq config
