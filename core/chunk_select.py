@@ -153,7 +153,8 @@ def top_level_chunk(filepath: str, lines: list[str], spans: list[tuple[int, int]
         if i in starts:
             b = starts[i]
             indent = re.match(r"\s*", lines[i - 1]).group(0)
-            out.append(f"{pad}| {indent}... lines {i}-{b}: function body, analysed separately")
+            where = f"line {i}" if i == b else f"lines {i}-{b}"
+            out.append(f"{pad}| {indent}... {where}: function body, analysed separately")
             i = b + 1
             continue
         text = lines[i - 1]
@@ -217,12 +218,34 @@ def numbered_snippet(code: str, line: int | None, size: int = 24) -> str:
 #   data      a call whose arguments are not all literals, operators on
 #             anything but literals and names, loops, with-blocks, ...
 
-_SECRET_NAME = re.compile(
-    r"secret|passw|pwd|token|key|private|credential|auth|salt|dsn|signing"
-    r"|conn(?:ection)?_?str|(?:database|db)_?ur[il]", re.IGNORECASE)
+# Whole words of a name (`apiKey` -> api, key; `SECRET_KEY` -> secret, key),
+# so that `keywords` or `authProvider` do not count as secrets.
+_SECRET_WORDS = {"secret", "secrets", "password", "passwords", "passwd", "pwd", "pass",
+                 "passphrase", "token", "tokens", "key", "keys", "apikey", "private",
+                 "credential", "credentials", "creds", "salt", "pepper", "dsn",
+                 "signing", "authorization", "unauthorized", "connstr"}
+_STORE_WORDS = {"database", "db", "mongo", "mongodb", "redis", "postgres", "postgresql",
+                "mysql", "amqp", "broker"}
+# Booleans are rarer than strings, so flags match anywhere in the name.
 _FLAG_NAME = re.compile(
-    r"debug|verify|ssl|tls|secure|csrf|xsrf|cors|sandbox|escape|strict|allow"
-    r"|trust|unsafe|auth|https|cert|httponly|samesite|validat|check", re.IGNORECASE)
+    r"debug|verif|ssl|tls|secur|csrf|xsrf|cors|sandbox|escape|strict|allow|reject"
+    r"|trust|unsafe|https|cert|httponly|samesite|validat|check", re.IGNORECASE)
+
+
+def _name_words(name: str) -> set[str]:
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name or "")
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    return {w for w in re.split(r"[^A-Za-z0-9]+", name.lower()) if w}
+
+
+def secret_name(name: str) -> bool:
+    """Does a string stored under this name deserve a look?"""
+    words = _name_words(name)
+    if words & _SECRET_WORDS:
+        return True
+    # DATABASE_URL, mongoUri, connection_string
+    return bool(words & {"url", "uri"} and words & _STORE_WORDS
+                or {"connection", "string"} <= words)
 _CREDENTIAL_LIKE = re.compile(
     r"://[^/\s:@]+:[^/\s@]+@"                                  # user:pass@host
     r"|^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_\-+/=.]{24,}$")       # token-shaped
@@ -262,7 +285,7 @@ def _plain_py(node, name: str = "") -> bool:
             return not _FLAG_NAME.search(name)
         if isinstance(v, (str, bytes)):
             text = v.decode("latin-1") if isinstance(v, bytes) else v
-            return not (_SECRET_NAME.search(name) and text) and not _CREDENTIAL_LIKE.search(text)
+            return not (secret_name(name) and text) and not _CREDENTIAL_LIKE.search(text)
         return True
     if isinstance(node, ast.Name):
         return True

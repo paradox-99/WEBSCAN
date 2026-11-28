@@ -219,9 +219,19 @@ def extract_chunks(filepath: str) -> list[dict]:
     if not chunks:
         chunks = _chunk_with_regex(source, filepath)
     chunks = select(chunks)
-    # function-less file, or only trivial ones (config, constants) -> analyze the module
+    _mark_registered_handlers(source, chunks)
+    return with_top_level(chunks, source, filepath)
+
+
+def with_top_level(chunks: list[dict], source: str, filepath: str,
+                   tsx: bool = True) -> list[dict]:
+    """Add the file's top-level code (app setup, middleware, config) as one
+    more chunk. Without tree-sitter, fall back to analysing a function-less
+    file whole, as before top-level chunks existed."""
+    from core import js_top_level          # imports tree-sitter; lazy
+    if js_top_level.AVAILABLE:
+        top = js_top_level.build(source, filepath, tsx=tsx)
+        return chunks + [top] if top else chunks
     if not chunks and source.strip():
-        chunks = [_module_chunk(source, filepath)]
-    else:
-        _mark_registered_handlers(source, chunks)
+        return [_module_chunk(source, filepath)]
     return chunks

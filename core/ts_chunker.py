@@ -18,7 +18,7 @@ from core.chunk_select import is_trivial_body, select
 from core.js_chunker import (
     _chunk_with_regex,
     _mark_registered_handlers,
-    _module_chunk,
+    with_top_level,
 )
 
 try:
@@ -264,7 +264,6 @@ def extract_chunks(filepath: str) -> list[dict]:
         # tree-sitter missing, or nothing recognised — best-effort regex pass.
         chunks = _chunk_with_regex(source, filepath)
     chunks = select(chunks)
-    if not chunks and source.strip():
-        return [_module_chunk(source, filepath)]
     _mark_registered_handlers(source, chunks)
-    return chunks
+    return with_top_level(chunks, source, filepath,
+                          tsx=filepath.lower().endswith(".tsx"))

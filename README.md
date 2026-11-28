@@ -158,29 +158,33 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
 1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
    TypeScript `tree-sitter`, PHP regex + brace matching). One- and two-line functions are
    analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
-   already inside a larger function. JavaScript and TypeScript files with no functions are
-   analysed as a whole; TypeScript files holding only types, and `.d.ts` stubs, are skipped.
-   In Python and PHP, code outside functions (app setup, settings, class attributes, plain
-   PHP scripts) is analysed as one `<top-level>` chunk per file, with function bodies
-   collapsed. Python files whose top level is only imports, constants and similar get no
-   such chunk: strings count only under secret-like names (`SECRET_KEY = "..."`), booleans
-   only under security flags (`DEBUG = True`), and calls only when given variables.
+   already inside a larger function. TypeScript files holding only types, and `.d.ts`
+   stubs, are skipped.
    Route handlers are detected so the model knows which inputs are attacker-controlled —
    Express-style `(req, res)` handlers and `router.get(...)` registrations, plus NestJS
    decorators (`@Get()`, `@Body()`, ...) in TypeScript. Class-level decorators such as
    `@UseGuards(AuthGuard)` are passed along, so guarded methods aren't flagged as unauthenticated.
-2. **Analyse** — every function is sent to the model concurrently, paced by a shared
+2. **Top-level code** — code outside functions (app setup, settings, middleware, route
+   tables, class attributes, plain PHP scripts) is analysed as one `<top-level>` chunk per
+   file, with function bodies collapsed and each line carrying its real number. Files whose
+   top level is only imports, constants and similar get no such chunk: strings count only
+   under secret-like names (`SECRET_KEY = "..."`, `apiKey: "..."`) or when shaped like a
+   credential, and booleans only under security flags (`DEBUG = True`, `secure: false`).
+   Python also counts calls given variables. JavaScript and TypeScript count security set-up
+   calls (`cors()`, `session(...)`, `mongoose.connect(...)`) and route registrations, since
+   the route table shows which middleware guards what.
+3. **Analyse** — every function is sent to the model concurrently, paced by a shared
    rate limiter that widens automatically when the provider returns a 429. The model
    reports *every* distinct issue in a function, not just the worst one — a handler with
    both a SQL injection and a missing auth check yields two findings (duplicates are
    merged, and the count is capped per function).
-3. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. A rule-based hit
+4. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. A rule-based hit
    corroborates the finding nearest to it in the same function. Issues *only* they
    found are reported too, so nothing is lost.
-4. **Verify** — each finding goes back to the model with the specific claim and line
+5. **Verify** — each finding goes back to the model with the specific claim and line
    and an instruction to argue the other side: is this actually reachable and
    exploitable? This is what separates real findings from noise.
-5. **Report** — results in the browser, plus PDF and JSON export.
+6. **Report** — results in the browser, plus PDF and JSON export.
 
 ### Confidence levels
 
@@ -362,6 +366,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/estimate.py` | Pre-scan cost and time estimate |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/*_chunker.py` | Per-language function extraction |
+| `core/chunk_select.py`, `core/js_top_level.py` | Which functions and top-level code get a model call |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
 | `report/formats.py` | SARIF, Markdown and terminal output |
