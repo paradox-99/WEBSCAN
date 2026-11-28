@@ -26,7 +26,7 @@ def confidence_rank(conf: str) -> int:
     return _ORDER.get(conf, 9)
 
 
-def _build_prompt(finding: dict, code: str, language: str) -> str:
+def build_prompt(finding: dict, code: str, language: str) -> str:
     return f"""You are a senior application security engineer reviewing a junior auditor's report.
 Be skeptical. Your job is to reject findings that would waste a developer's time.
 
@@ -77,7 +77,7 @@ def verify_finding(finding: dict, code: str, language: str,
     The verdict dict always has an `exploitable` key; on failure it is None so
     the caller can fall back to UNCERTAIN rather than dropping a real finding.
     """
-    prompt = _build_prompt(finding, code, language)
+    prompt = build_prompt(finding, code, language)
     result, in_tok, out_tok = call_model(prompt, backend, model, limiter)
 
     if not isinstance(result, dict) or result.get("vuln_type") == "API_ERROR":

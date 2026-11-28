@@ -12,6 +12,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -23,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from core import cache, history, suppress
 from core.compare import compare as compare_scans
+from core.estimate import estimate as estimate_cost
 from core.llm_analyzer import available_backends, resolve_backend
 from core.scanner import Cancelled, ScanOptions, ScanState, scan
 from report.report_generator import generate_scan_report
@@ -180,12 +182,7 @@ def api_cache_clear():
     return jsonify({"cleared": removed})
 
 
-@app.route("/api/scan", methods=["POST"])
-def api_scan():
-    job_id = uuid.uuid4().hex[:12]
-    workdir = WORK_DIR / job_id
-    workdir.mkdir(parents=True, exist_ok=True)
-
+def _options_from_form() -> ScanOptions:
     opts = ScanOptions(
         verify=request.form.get("verify", "true") == "true",
         baselines=request.form.get("baselines", "true") == "true",
@@ -196,30 +193,106 @@ def api_scan():
         opts.concurrency = max(1, min(24, int(request.form.get("concurrency", 8))))
     except ValueError:
         pass
+    return opts
 
-    rejected: list[str] = []
+
+def _stage_request(job_id: str):
+    """Stage the files (or path) a request names.
+
+    Returns ((workdir, paths, label, rejected), None) or (None, error response)."""
+    workdir = WORK_DIR / job_id
+    workdir.mkdir(parents=True, exist_ok=True)
     server_path = (request.form.get("path") or "").strip()
 
     if server_path:
         target_path = Path(os.path.expanduser(server_path)).resolve()
         if not target_path.exists():
             shutil.rmtree(workdir, ignore_errors=True)
-            return jsonify({"error": f"Path not found: {server_path}"}), 400
-        paths = [str(target_path)]
-        label = str(target_path)
+            return None, (jsonify({"error": f"Path not found: {server_path}"}), 400)
+        return (workdir, [str(target_path)], str(target_path), []), None
+
+    files = request.files.getlist("files")
+    if not files:
+        shutil.rmtree(workdir, ignore_errors=True)
+        return None, (jsonify({"error": "No files uploaded"}), 400)
+    paths, label, rejected = _stage_uploads(files, workdir)
+    if not paths:
+        shutil.rmtree(workdir, ignore_errors=True)
+        return None, (jsonify({
+            "error": "No supported source files found. "
+                     "WEBSCAN reads .py, .js, .jsx, .ts, .tsx and .php.",
+            "rejected": rejected,
+        }), 400)
+    return (workdir, paths, label, rejected), None
+
+
+# Staged-but-not-started scans awaiting the user's go-ahead after seeing the
+# estimate: id -> {"created", "workdir", "paths", "label", "rejected"}.
+_prepared: dict[str, dict] = {}
+_PREPARED_TTL = 30 * 60
+
+
+def _expire_prepared() -> None:
+    cutoff = time.time() - _PREPARED_TTL
+    with _live_lock:
+        stale = [k for k, v in _prepared.items() if v["created"] < cutoff]
+        for k in stale:
+            _remove_workdir(str(_prepared.pop(k)["workdir"]))
+
+
+@app.route("/api/scan/prepare", methods=["POST"])
+def api_prepare():
+    """Stage the upload once and return a cost/time estimate per backend.
+    Start it with POST /api/scan {prepare_id}; nothing is sent to a model yet."""
+    _expire_prepared()
+    job_id = uuid.uuid4().hex[:12]
+    staged, err = _stage_request(job_id)
+    if err:
+        return err
+    workdir, paths, label, rejected = staged
+    opts = _options_from_form()
+    try:
+        est = estimate_cost(paths, verify=opts.verify, use_cache=opts.use_cache,
+                            concurrency=opts.concurrency, rpm=opts.rpm)
+    except Exception as exc:                           # noqa: BLE001
+        _remove_workdir(str(workdir))
+        app.logger.exception("Estimate failed")
+        return jsonify({"error": f"Could not estimate this scan: {exc}"}), 500
+    with _live_lock:
+        _prepared[job_id] = {"created": time.time(), "workdir": workdir,
+                             "paths": paths, "label": label, "rejected": rejected}
+    return jsonify({"prepare_id": job_id, "target": label, "rejected": rejected,
+                    "estimate": est})
+
+
+@app.route("/api/scan/prepare/<prepare_id>", methods=["DELETE"])
+def api_prepare_cancel(prepare_id: str):
+    with _live_lock:
+        prepared = _prepared.pop(prepare_id, None)
+    if prepared:
+        _remove_workdir(str(prepared["workdir"]))
+    return jsonify({"discarded": bool(prepared)})
+
+
+@app.route("/api/scan", methods=["POST"])
+def api_scan():
+    opts = _options_from_form()
+    prepare_id = request.form.get("prepare_id")
+    if prepare_id:
+        # Continue a prepared scan: its files are already staged.
+        with _live_lock:
+            prepared = _prepared.pop(prepare_id, None)
+        if prepared is None:
+            return jsonify({"error": "That estimate has expired — start the scan again."}), 410
+        job_id = prepare_id
+        workdir, paths = prepared["workdir"], prepared["paths"]
+        label, rejected = prepared["label"], prepared["rejected"]
     else:
-        files = request.files.getlist("files")
-        if not files:
-            shutil.rmtree(workdir, ignore_errors=True)
-            return jsonify({"error": "No files uploaded"}), 400
-        paths, label, rejected = _stage_uploads(files, workdir)
-        if not paths:
-            shutil.rmtree(workdir, ignore_errors=True)
-            return jsonify({
-                "error": "No supported source files found. "
-                         "WEBSCAN reads .py, .js, .jsx, .ts, .tsx and .php.",
-                "rejected": rejected,
-            }), 400
+        job_id = uuid.uuid4().hex[:12]
+        staged, err = _stage_request(job_id)
+        if err:
+            return err
+        workdir, paths, label, rejected = staged
 
     options = {
         "verify": opts.verify,

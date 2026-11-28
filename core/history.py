@@ -227,6 +227,21 @@ def previous_of(scan_id: str) -> str | None:
     return row["id"]
 
 
+def recent_meta(model: str, limit: int = 10) -> list[dict]:
+    """`meta` of the latest finished scans with this model (newest first)."""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT result FROM scans WHERE model=? AND status=? AND result IS NOT NULL"
+            " ORDER BY created DESC LIMIT ?", (model, DONE, limit)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            out.append((_unpack(r["result"]) or {}).get("meta", {}))
+        except Exception:
+            continue
+    return out
+
+
 def get(scan_id: str) -> dict | None:
     """Summary plus the full result document (None until the scan is done)."""
     with _db() as conn:

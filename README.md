@@ -100,9 +100,28 @@ You can switch backends per scan from the **Model** dropdown without editing `.e
 | `WEBSCAN_PORT` | `5000` | Server port. |
 | `WEBSCAN_DB` | `webscan_history.db` | SQLite file holding scan history. |
 | `WEBSCAN_HISTORY_LIMIT` | `200` | Scans kept before the oldest are pruned (`0` keeps all). |
+| `WEBSCAN_PRICE_<BACKEND>` | built-in list prices | Override a model's price, `"input,output"` in USD per 1M tokens, e.g. `WEBSCAN_PRICE_GEMINI="0.30,2.50"`. |
 
 **On a free API tier**, leave the defaults. The limiter backs off on its own when it
 sees a 429, so a scan slows down rather than failing.
+
+### Cost estimate
+
+**Start scan** first shows what the scan will cost on every model you have a key
+for — model calls, tokens, dollars and time — and lets you pick one before anything
+is sent. Nothing is uploaded twice: the files staged for the estimate are the ones
+scanned.
+
+- Functions already in the cache are counted as free, exactly.
+- Input tokens come from the real prompts. Output tokens, the number of
+  verification calls and the time per call are calibrated from your recent scans
+  with the same model; until you have one, the estimate uses defaults and is
+  marked **rough**.
+- Prices are list prices (checked 2026-11) and change — override them with
+  `WEBSCAN_PRICE_<BACKEND>`. Free-tier keys aren't billed; they hit daily request
+  limits instead.
+
+Turn the step off with **Show cost estimate first** in the scan options.
 
 ### Scan history
 
@@ -208,6 +227,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/history.py` | SQLite scan history |
 | `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |
 | `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
+| `core/estimate.py` | Pre-scan cost and time estimate |
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |

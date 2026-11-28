@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core import cache, suppress, verifier
+from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import (
     EXT_MAP,
     analyze_function,
@@ -76,6 +77,13 @@ class ScanState:
 
 class Cancelled(Exception):
     pass
+
+
+def scan_cache_key(chunk: dict, model: str) -> str:
+    """Cache key for one function's analysis. Shared with the cost estimator
+    so it can tell exactly which functions a scan would get for free."""
+    # Context is part of the prompt, so it must be part of the key too.
+    return cache.key_for(chunk["code"] + chunk.get("context", ""), model, "scan")
 
 
 def _finding_id(file: str, fn: str, start: int, vuln: str) -> str:
@@ -136,21 +144,13 @@ def _relpath(path: str, roots: list[Path]) -> str:
     return p.name
 
 
-def scan(paths: list[str], opts: ScanOptions | None = None,
-         state: ScanState | None = None) -> dict:
-    """Scan files and/or directories. Returns a full result document."""
-    opts = opts or ScanOptions()
-    state = state or ScanState()
-    backend, model = resolve_backend(opts.backend, opts.model)
-    limiter = RateLimiter(opts.rpm)
-    started = time.time()
+def gather(paths: list[str], on_file=None) -> dict:
+    """Collect the supported source files under `paths` and split them into
+    function chunks — everything a scan does before calling a model. Shared
+    with the cost estimator so both see exactly the same functions.
 
-    def check_cancel():
-        if state.cancelled.is_set():
-            raise Cancelled()
-
-    # ── 1. Collect files ──────────────────────────────────────────────────────
-    state.phase = "collecting"
+    `on_file(index, total, relpath)` is called before each file is chunked
+    (progress reporting; it may raise to cancel)."""
     roots: list[Path] = []
     source_files: list[Path] = []
     skipped_total = 0
@@ -165,31 +165,55 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     source_files = [f for f in source_files
                     if not (str(f) in seen or seen.add(str(f)))]
 
-    if not source_files:
-        return _empty_result(backend, model, skipped_total, started,
-                             "No supported source files found "
-                             "(.py, .js, .jsx, .ts, .tsx, .php).")
-
-    # ── 2. Chunk (local, fast) ────────────────────────────────────────────────
-    state.phase = "chunking"
-    state.total = len(source_files)
     chunks: list[dict] = []
     file_langs: dict[str, str] = {}
     parse_errors: list[str] = []
-
     for i, path in enumerate(source_files):
-        check_cancel()
+        rel = _relpath(str(path), roots)
+        if on_file:
+            on_file(i, len(source_files), rel)
         language = EXT_MAP[path.suffix.lower()]
         file_langs[str(path)] = language
-        state.current = _relpath(str(path), roots)
-        state.done = i + 1
         try:
             extract = get_chunker(language)
             for c in extract(str(path)):
                 c["language"] = language
                 chunks.append(c)
         except Exception as exc:
-            parse_errors.append(f"{_relpath(str(path), roots)}: {exc}")
+            parse_errors.append(f"{rel}: {exc}")
+
+    return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
+            "chunks": chunks, "file_langs": file_langs, "parse_errors": parse_errors}
+
+
+def scan(paths: list[str], opts: ScanOptions | None = None,
+         state: ScanState | None = None) -> dict:
+    """Scan files and/or directories. Returns a full result document."""
+    opts = opts or ScanOptions()
+    state = state or ScanState()
+    backend, model = resolve_backend(opts.backend, opts.model)
+    limiter = RateLimiter(opts.rpm)
+    started = time.time()
+
+    def check_cancel():
+        if state.cancelled.is_set():
+            raise Cancelled()
+
+    # ── 1–2. Collect files and chunk them (local, fast) ───────────────────────
+    state.phase = "collecting"
+
+    def on_file(i: int, total: int, rel: str) -> None:
+        check_cancel()
+        state.phase, state.total, state.done, state.current = "chunking", total, i + 1, rel
+
+    g = gather(paths, on_file)
+    roots, source_files, skipped_total = g["roots"], g["source_files"], g["skipped"]
+    chunks, file_langs, parse_errors = g["chunks"], g["file_langs"], g["parse_errors"]
+
+    if not source_files:
+        return _empty_result(backend, model, skipped_total, started,
+                             "No supported source files found "
+                             "(.py, .js, .jsx, .ts, .tsx, .php).")
 
     # ── 3. Baselines (subprocesses, run alongside) ────────────────────────────
     baseline_by_file: dict[str, list[dict]] = {}
@@ -222,14 +246,29 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     tokens_in = tokens_out = 0
     cache_hits = 0
     lock = threading.Lock()
+    # Per-phase usage of billed model calls. Stored in the result so cost
+    # estimates can calibrate against what scans with this model really used.
+    usage = {phase: {"calls": 0, "tokens_in": 0, "tokens_out": 0, "prompt_chars": 0}
+             for phase in ("scan", "verify")}
+
+    def record(phase: str, in_tok: int, out_tok: int, prompt_chars: int) -> None:
+        nonlocal tokens_in, tokens_out
+        with lock:
+            tokens_in += in_tok
+            tokens_out += out_tok
+            if in_tok:                      # failed calls report no usage
+                u = usage[phase]
+                u["calls"] += 1
+                u["tokens_in"] += in_tok
+                u["tokens_out"] += out_tok
+                u["prompt_chars"] += prompt_chars
 
     def analyse_one(chunk: dict) -> tuple[list[dict], str | None] | None:
         """Returns (findings, error) for one function, or None if cancelled."""
-        nonlocal tokens_in, tokens_out, cache_hits
+        nonlocal cache_hits
         if state.cancelled.is_set():
             return None
-        # Context is part of the prompt, so it must be part of the key too.
-        ckey = cache.key_for(chunk["code"] + chunk.get("context", ""), model, "scan")
+        ckey = scan_cache_key(chunk, model)
         if opts.use_cache:
             hit = cache.get(ckey)
             if hit is not None and isinstance(hit.get("findings"), list):
@@ -238,9 +277,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 return hit["findings"], None
         found, in_tok, out_tok, error = analyze_function(
             chunk, chunk["language"], backend, model, limiter)
-        with lock:
-            tokens_in += in_tok
-            tokens_out += out_tok
+        record("scan", in_tok, out_tok, len(build_scan_prompt(chunk, chunk["language"])))
         if opts.use_cache and error is None:
             cache.put(ckey, {"findings": found})
         return found, error
@@ -299,7 +336,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         state.done, state.total = 0, len(to_verify)
 
         def verify_one(f: dict):
-            nonlocal tokens_in, tokens_out, cache_hits
+            nonlocal cache_hits
             if state.cancelled.is_set():
                 return
             # Keyed per claim: one function can now carry several findings.
@@ -315,9 +352,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                     return
             verdict, in_tok, out_tok = verifier.verify_finding(
                 f, f["code"], f["language"], backend, model, limiter)
-            with lock:
-                tokens_in += in_tok
-                tokens_out += out_tok
+            record("verify", in_tok, out_tok,
+                   len(verifier.build_prompt(f, f["code"], f["language"])))
             if opts.use_cache and verdict.get("exploitable") is not None:
                 cache.put(vkey, verdict)
             verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]))
@@ -403,6 +439,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "tokens_out": tokens_out,
             "tokens_total": tokens_in + tokens_out,
             "cache_hits": cache_hits,
+            "usage": usage,
+            "findings_raw": sum(1 for f in findings if f.get("source") == "webscan"),
             "concurrency": opts.concurrency,
             "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         },

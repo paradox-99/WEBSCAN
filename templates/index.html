@@ -163,6 +163,21 @@
   #results{display:none}
   .exports{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
 
+  /* ── Estimate ── */
+  #estimate{display:none}
+  .etable{width:100%;border-collapse:collapse;font-size:.84rem;margin-top:4px}
+  .etable th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.4px;
+             color:var(--muted);font-weight:600;padding:0 10px 7px;border-bottom:1px solid var(--line)}
+  .etable td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+  .etable tr.pick{cursor:pointer}
+  .etable tr.pick:hover td{background:#fafbfc}
+  .etable tr.sel td{background:#f2f7fe}
+  .etable .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .etable .cost{font-weight:700;font-size:.95rem}
+  .etable .sub{display:block;font-size:.72rem;color:var(--muted);font-weight:400;margin-top:1px}
+  .rough{font-size:.68rem;color:var(--med);font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+  .esum{font-size:.85rem;margin-bottom:10px}
+
   /* ── False positives ── */
   .b-fp{background:#fff;color:var(--muted);border:1px solid #c3cbd3}
   .f.fp{opacity:.62;border-left-color:#c3cbd3}
@@ -266,6 +281,10 @@
       <label for="use-cache">Use cache</label>
     </div>
     <div class="opt">
+      <input type="checkbox" id="show-estimate" checked>
+      <label for="show-estimate">Show cost estimate first</label>
+    </div>
+    <div class="opt">
       <label for="concurrency">Parallel</label>
       <input type="number" id="concurrency" min="1" max="24" value="8" style="width:58px">
     </div>
@@ -275,6 +294,23 @@
     <button class="btn btn-primary" id="scan-btn">Start scan</button>
     <button class="btn btn-ghost" id="clear-cache" type="button">Clear cache</button>
     <span class="hint" id="cache-label"></span>
+  </div>
+</div>
+
+<!-- ══ Estimate ══ -->
+<div class="card" id="estimate">
+  <h2>Before you scan <span class="sub" id="est-target"></span></h2>
+  <div class="esum" id="est-summary"></div>
+  <table class="etable">
+    <thead><tr><th></th><th>Model</th><th>Model calls</th><th>Tokens</th>
+               <th>Est. cost</th><th>Est. time</th></tr></thead>
+    <tbody id="est-rows"></tbody>
+  </table>
+  <div class="hint" id="est-notes" style="margin-top:10px"></div>
+  <div class="actions">
+    <button class="btn btn-primary" id="est-go">Start scan</button>
+    <button class="btn btn-ghost" id="est-cancel" type="button">Cancel</button>
+    <span class="hint" style="margin-left:auto">Turn this step off with “Show cost estimate first” above.</span>
   </div>
 </div>
 
@@ -444,21 +480,139 @@ $('path-input').addEventListener('input', e=>{
 // ── Start scan ────────────────────────────────────────────────────────────────
 $('scan-btn').addEventListener('click', startScan);
 
-async function startScan(){
+function scanOptions(fd, backend){
+  fd.append('verify',   $('verify').checked);
+  fd.append('baselines',$('baselines').checked);
+  fd.append('cache',    $('use-cache').checked);
+  fd.append('backend',  backend || $('backend').value);
+  fd.append('concurrency', $('concurrency').value);
+  return fd;
+}
+
+function sourceForm(){
   const path = $('path-input').value.trim();
   if (!picked.length && !path){
     alert('Choose files or a folder, or enter a path to scan.');
-    return;
+    return null;
   }
   const fd = new FormData();
   if (path) fd.append('path', path);
   else picked.forEach(f=> fd.append('files', f, f.webkitRelativePath || f.name));
-  fd.append('verify',   $('verify').checked);
-  fd.append('baselines',$('baselines').checked);
-  fd.append('cache',    $('use-cache').checked);
-  fd.append('backend',  $('backend').value);
-  fd.append('concurrency', $('concurrency').value);
+  return fd;
+}
 
+// ── Estimate ──────────────────────────────────────────────────────────────────
+let prepared = null;    // {prepare_id, target, estimate}
+let estPick = null;     // backend chosen in the estimate table
+const SKIP_KEY = 'webscan.skipEstimate';
+$('show-estimate').checked = localStorage.getItem(SKIP_KEY) !== '1';
+$('show-estimate').addEventListener('change', e=>
+  e.target.checked ? localStorage.removeItem(SKIP_KEY) : localStorage.setItem(SKIP_KEY, '1'));
+
+function fmtTokens(n){
+  return n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? Math.round(n/1e3)+'K' : String(n);
+}
+function fmtCost(c){
+  if (c == null) return '—';
+  if (c === 0) return '$0';
+  return c < 0.01 ? '< $0.01' : '$' + (c < 1 ? c.toFixed(3) : c.toFixed(2));
+}
+function fmtTime(s){
+  if (s < 60) return `~${Math.max(1, Math.round(s))}s`;
+  if (s < 3600) return `~${Math.round(s/60)} min`;
+  return `~${(s/3600).toFixed(1)} h`;
+}
+
+async function startScan(){
+  const fd = sourceForm();
+  if (!fd) return;
+  if (!$('show-estimate').checked) return launch(scanOptions(fd));
+
+  $('scan-btn').disabled = true;
+  $('scan-btn').textContent = 'Estimating…';
+  try{
+    const res = await fetch('/api/scan/prepare', {method:'POST', body: scanOptions(fd)});
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Could not estimate the scan');
+    prepared = body;
+    estPick = $('backend').value;
+    renderEstimate();
+  }catch(err){
+    alert(err.message);
+    $('scan-btn').disabled = false;
+  }finally{
+    $('scan-btn').textContent = 'Start scan';
+  }
+}
+
+function renderEstimate(){
+  const e = prepared.estimate;
+  $('est-target').textContent = prepared.target;
+  const cachedAll = e.backends.length && e.backends.every(b=> b.cached === b.functions);
+  $('est-summary').innerHTML = `<b>${e.functions}</b> function${e.functions===1?'':'s'} in
+    <b>${e.files}</b> file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}.
+    ${cachedAll ? 'Everything is cached — this scan costs nothing.' :
+      'Cached functions are free; the rest cost one model call each' +
+      (e.verify ? ', plus a verification call per finding.' : '.')}`;
+  $('est-go').disabled = !e.backends.length;
+  $('estimate').style.display = 'block';
+  if (!e.backends.length){
+    $('est-rows').innerHTML = '<tr><td colspan="6" class="hint">No model has an API key configured — add one to .env.</td></tr>';
+    $('est-notes').innerHTML = '';
+    return;
+  }
+  if (!e.backends.some(b=> b.backend === estPick)) estPick = e.backends[0].backend;
+  $('est-rows').innerHTML = e.backends.map(b=>{
+    const rough = b.calibrated_from ? `from your last ${b.calibrated_from} scan${b.calibrated_from===1?'':'s'}`
+                                    : '<span class="rough">rough</span> no past scans with this model';
+    const usd = n=> '$' + Number(n).toFixed(2);
+    const price = b.price ? `${usd(b.price.input)} / ${usd(b.price.output)} per 1M tokens · ${esc(b.price.source)}`
+                          : `no price known — set WEBSCAN_PRICE_${esc(b.backend.toUpperCase())}`;
+    return `<tr class="pick ${b.backend === estPick ? 'sel' : ''}" data-backend="${esc(b.backend)}">
+      <td><input type="radio" name="est-pick" ${b.backend === estPick ? 'checked' : ''}></td>
+      <td>${esc(b.model)}<span class="sub">${rough}</span></td>
+      <td class="num">${b.scan_calls + b.verify_calls}
+        <span class="sub">${b.scan_calls} analyse${b.verify_calls ? ` + ~${b.verify_calls} verify` : ''}${b.cached ? ` · ${b.cached} cached` : ''}</span></td>
+      <td class="num">${fmtTokens(b.tokens_total)}
+        <span class="sub">${fmtTokens(b.tokens_in)} in · ${fmtTokens(b.tokens_out)} out</span></td>
+      <td class="num cost">${fmtCost(b.cost_usd)}<span class="sub">${price}</span></td>
+      <td class="num">${b.scan_calls + b.verify_calls ? fmtTime(b.seconds) : 'instant'}</td>
+    </tr>`;
+  }).join('');
+  $('est-notes').innerHTML = `Estimates, not quotes: the number of findings — and so of
+    verification calls — is only known after the scan. Free-tier API keys are not billed
+    (they have daily request limits instead). Prices change; override them with
+    <code>WEBSCAN_PRICE_&lt;BACKEND&gt;="in,out"</code> in <code>.env</code>.`;
+  $('estimate').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+$('est-rows').addEventListener('click', e=>{
+  const row = e.target.closest('tr.pick');
+  if (!row) return;
+  estPick = row.dataset.backend;
+  renderEstimate();
+});
+
+$('est-go').addEventListener('click', ()=>{
+  if (!prepared) return;
+  const fd = new FormData();
+  fd.append('prepare_id', prepared.prepare_id);
+  // The model picker follows the choice made here.
+  $('backend').value = estPick;
+  $('env-label').textContent = ($('backend').selectedOptions[0]||{}).textContent || '';
+  prepared = null;
+  $('estimate').style.display = 'none';
+  launch(scanOptions(fd, estPick));
+});
+
+$('est-cancel').addEventListener('click', ()=>{
+  if (prepared) fetch(`/api/scan/prepare/${prepared.prepare_id}`, {method:'DELETE'});
+  prepared = null;
+  $('estimate').style.display = 'none';
+  $('scan-btn').disabled = false;
+});
+
+async function launch(fd){
   $('scan-btn').disabled = true;
   $('results').style.display='none';
   $('progress').style.display='block';
