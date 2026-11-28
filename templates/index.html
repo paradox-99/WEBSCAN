@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WEBSCAN — Vulnerability Scanner</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --panel:#fff; --ink:#1f2d3d; --muted:#7b8794; --line:#e3e8ee;
+    --head:#22303f; --acc:#2f80ed;
+    --high:#d64541; --med:#e08b2e; --low:#c9a227;
+    --confirmed:#c0392b; --likely:#e07b39; --uncertain:#7b8794; --dismissed:#aab4be;
+    --ok:#2a9d5c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);
+       color:var(--ink);font-size:14px;line-height:1.5}
+  code,pre{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+
+  header{background:var(--head);color:#fff;padding:14px 28px;display:flex;
+         align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+  header h1{font-size:1.2rem;letter-spacing:.4px}
+  header .tag{font-size:.72rem;opacity:.65}
+  header .spacer{margin-left:auto}
+  header .env{font-size:.72rem;opacity:.75;font-family:ui-monospace,monospace}
+
+  main{max-width:1180px;margin:24px auto 60px;padding:0 18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+        padding:20px;margin-bottom:18px}
+  .card h2{font-size:.95rem;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .card h2 .sub{font-weight:400;color:var(--muted);font-size:.8rem}
+
+  /* ── Drop zone ── */
+  .drop{border:2px dashed #cfd7e0;border-radius:9px;padding:26px;text-align:center;
+        cursor:pointer;transition:.15s;background:#fbfcfd}
+  .drop:hover,.drop.over{border-color:var(--acc);background:#f2f7fe}
+  .drop .big{font-size:1rem;margin-bottom:5px}
+  .drop .small{font-size:.8rem;color:var(--muted)}
+  .drop input{display:none}
+  .picked{margin-top:10px;font-size:.83rem;color:var(--ink);display:none}
+  .picked ul{margin:6px 0 0 16px;color:var(--muted);max-height:110px;overflow:auto}
+
+  .or{display:flex;align-items:center;gap:12px;margin:16px 0;color:var(--muted);
+      font-size:.78rem;text-transform:uppercase;letter-spacing:.6px}
+  .or:before,.or:after{content:'';flex:1;height:1px;background:var(--line)}
+
+  .pathrow{display:flex;gap:8px}
+  .pathrow input{flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:7px;
+                 font-size:.85rem;font-family:ui-monospace,monospace}
+  .pathrow input:focus{outline:none;border-color:var(--acc)}
+
+  /* ── Options ── */
+  .opts{display:flex;flex-wrap:wrap;gap:18px;margin-top:18px;padding-top:16px;
+        border-top:1px solid var(--line);align-items:center}
+  .opt{display:flex;align-items:center;gap:7px;font-size:.83rem}
+  .opt select,.opt input[type=number]{padding:5px 8px;border:1px solid var(--line);
+        border-radius:6px;font-size:.82rem}
+  .opt label{cursor:pointer;user-select:none}
+  .hint{font-size:.75rem;color:var(--muted)}
+
+  .btn{padding:9px 20px;border:none;border-radius:7px;font-size:.87rem;font-weight:600;
+       cursor:pointer;transition:.15s}
+  .btn-primary{background:var(--acc);color:#fff}
+  .btn-primary:hover{background:#1c68d4}
+  .btn-primary:disabled{background:#a9c4ea;cursor:not-allowed}
+  .btn-ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+  .btn-ghost:hover{border-color:var(--acc);color:var(--acc)}
+  .btn-danger{background:#fff;border:1px solid #e6b3b1;color:var(--high)}
+
+  .actions{margin-top:18px;display:flex;align-items:center;gap:12px}
+
+  /* ── Progress ── */
+  #progress{display:none}
+  .pbar{height:7px;background:#e8edf2;border-radius:4px;overflow:hidden;margin:12px 0 8px}
+  .pfill{height:100%;background:var(--acc);width:0%;transition:width .3s ease}
+  .pfill.indet{width:35%;animation:slide 1.4s ease-in-out infinite}
+  @keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+  .pmeta{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted);gap:12px}
+  .pmeta .cur{font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;
+              white-space:nowrap;flex:1}
+  .phase{text-transform:capitalize;font-weight:600;color:var(--ink)}
+
+  /* ── Stats ── */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:10px}
+  .stat{background:#fbfcfd;border:1px solid var(--line);border-radius:8px;padding:12px;
+        text-align:center;border-top:3px solid #d7dee6}
+  .stat .n{font-size:1.5rem;font-weight:700}
+  .stat .l{font-size:.71rem;color:var(--muted);margin-top:2px;text-transform:uppercase;
+           letter-spacing:.4px}
+  .stat.high{border-top-color:var(--high)} .stat.high .n{color:var(--high)}
+  .stat.med{border-top-color:var(--med)}  .stat.med .n{color:var(--med)}
+  .stat.low{border-top-color:var(--low)}  .stat.low .n{color:var(--low)}
+  .stat.ok{border-top-color:var(--ok)}    .stat.ok .n{color:var(--ok)}
+
+  .runmeta{margin-top:14px;font-size:.78rem;color:var(--muted);display:flex;
+           flex-wrap:wrap;gap:16px}
+
+  /* ── Filters ── */
+  .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
+  .chip{padding:5px 12px;border:1px solid var(--line);border-radius:20px;font-size:.78rem;
+        cursor:pointer;background:#fff;user-select:none;transition:.12s;font-weight:500}
+  .chip:hover{border-color:var(--acc)}
+  .chip.on{background:var(--head);color:#fff;border-color:var(--head)}
+  .chip .c{opacity:.6;margin-left:5px;font-variant-numeric:tabular-nums}
+  .search{flex:1;min-width:170px;padding:7px 12px;border:1px solid var(--line);
+          border-radius:7px;font-size:.83rem}
+  .search:focus{outline:none;border-color:var(--acc)}
+
+  /* ── Findings ── */
+  .filegroup{margin-bottom:14px}
+  .filehead{display:flex;align-items:center;gap:9px;padding:8px 2px;font-size:.85rem;
+            font-weight:600;font-family:ui-monospace,monospace;color:var(--head);
+            border-bottom:1px solid var(--line);margin-bottom:8px}
+  .filehead .n{margin-left:auto;font-family:inherit;font-weight:500;color:var(--muted);
+               font-size:.76rem}
+
+  .f{border:1px solid var(--line);border-left:4px solid var(--uncertain);border-radius:0 8px 8px 0;
+     margin-bottom:8px;background:#fff;overflow:hidden}
+  .f.sev-High{border-left-color:var(--high)}
+  .f.sev-Medium{border-left-color:var(--med)}
+  .f.sev-Low{border-left-color:var(--low)}
+  .f.dismissed{opacity:.62;border-left-color:var(--dismissed)}
+  .f-head{padding:11px 14px;cursor:pointer;display:flex;align-items:flex-start;gap:10px}
+  .f-head:hover{background:#fafbfc}
+  .f-title{flex:1;min-width:0}
+  .f-name{font-weight:600;font-size:.88rem}
+  .f-loc{font-size:.76rem;color:var(--muted);font-family:ui-monospace,monospace;margin-top:2px}
+  .badges{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+  .b{font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:11px;color:#fff;
+     text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
+  .b-High{background:var(--high)} .b-Medium{background:var(--med)}
+  .b-Low{background:var(--low);color:#4a3f10}
+  .b-confirmed{background:var(--confirmed)} .b-likely{background:var(--likely)}
+  .b-uncertain{background:var(--uncertain)} .b-dismissed{background:var(--dismissed)}
+  .b-tool{background:#fff;color:var(--ok);border:1px solid var(--ok)}
+  .b-entry{background:#fff;color:#6b46c1;border:1px solid #6b46c1}
+  .caret{color:var(--muted);font-size:.8rem;padding-top:2px;transition:transform .15s}
+  .f.open .caret{transform:rotate(90deg)}
+
+  .f-body{display:none;padding:0 14px 14px;border-top:1px solid var(--line)}
+  .f.open .f-body{display:block}
+  .sec{margin-top:12px}
+  .sec h4{font-size:.72rem;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);
+          margin-bottom:4px}
+  .sec p{font-size:.85rem}
+  .fixbox{background:#eef6fd;border:1px solid #cfe3f8;border-radius:6px;padding:9px 12px;
+          font-size:.83rem}
+  .verbox{background:#f7f9fa;border:1px solid var(--line);border-radius:6px;padding:9px 12px;
+          font-size:.82rem}
+  pre.code{background:#1e2733;color:#e6edf3;padding:11px 13px;border-radius:6px;
+           font-size:.76rem;overflow-x:auto;max-height:340px;line-height:1.55}
+  .owasp{display:inline-block;font-size:.74rem;color:var(--muted);
+         font-family:ui-monospace,monospace}
+
+  .empty{text-align:center;padding:40px 20px;color:var(--muted)}
+  .empty .big{font-size:1.05rem;color:var(--ink);margin-bottom:6px}
+
+  .note{border-radius:8px;padding:11px 14px;font-size:.82rem;margin-bottom:12px}
+  .note-warn{background:#fff8e8;border:1px solid #f0dca8;color:#7a5c12}
+  .note-err{background:#fdf2f2;border:1px solid #f0c3c1;color:#8c2f2c}
+  .note ul{margin:5px 0 0 18px}
+
+  #results{display:none}
+  .exports{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>WEBSCAN</h1>
+  <span class="tag">LLM vulnerability scanner</span>
+  <span class="spacer"></span>
+  <span class="env" id="env-label"></span>
+</header>
+
+<main>
+
+<!-- ══ Setup ══ -->
+<div class="card" id="setup">
+  <h2>Scan a codebase <span class="sub">Python · JavaScript · PHP</span></h2>
+
+  <div class="drop" id="drop">
+    <div class="big">Drop files or a folder here</div>
+    <div class="small">or click to choose &nbsp;·&nbsp; .py .js .jsx .php, or a .zip of your project</div>
+    <input type="file" id="file-input" multiple accept=".py,.js,.jsx,.php,.zip">
+    <input type="file" id="dir-input" webkitdirectory directory multiple>
+  </div>
+  <div style="margin-top:9px;display:flex;gap:9px">
+    <button class="btn btn-ghost" id="pick-files" type="button">Choose files</button>
+    <button class="btn btn-ghost" id="pick-folder" type="button">Choose folder</button>
+  </div>
+  <div class="picked" id="picked"></div>
+
+  <div class="or">or scan a path on this machine</div>
+  <div class="pathrow">
+    <input type="text" id="path-input" placeholder="/home/you/projects/my-app" spellcheck="false">
+  </div>
+
+  <div class="opts">
+    <div class="opt">
+      <label for="backend">Model</label>
+      <select id="backend"></select>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="verify" checked>
+      <label for="verify">Verify findings</label>
+      <span class="hint">2nd pass, cuts false positives</span>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="baselines" checked>
+      <label for="baselines">Cross-check with Bandit/ESLint/PHPCS</label>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="use-cache" checked>
+      <label for="use-cache">Use cache</label>
+    </div>
+    <div class="opt">
+      <label for="concurrency">Parallel</label>
+      <input type="number" id="concurrency" min="1" max="24" value="8" style="width:58px">
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" id="scan-btn">Start scan</button>
+    <button class="btn btn-ghost" id="clear-cache" type="button">Clear cache</button>
+    <span class="hint" id="cache-label"></span>
+  </div>
+</div>
+
+<!-- ══ Progress ══ -->
+<div class="card" id="progress">
+  <h2><span class="phase" id="phase">Starting</span>
+      <span class="sub" id="phase-hint"></span></h2>
+  <div class="pbar"><div class="pfill" id="pfill"></div></div>
+  <div class="pmeta">
+    <span class="cur" id="pcur"></span>
+    <span id="pcount"></span>
+    <span id="pelapsed"></span>
+  </div>
+  <div class="actions">
+    <button class="btn btn-danger" id="cancel-btn" type="button">Cancel</button>
+  </div>
+</div>
+
+<!-- ══ Results ══ -->
+<div id="results">
+  <div class="card">
+    <h2>Results <span class="sub" id="result-target"></span></h2>
+    <div id="problems"></div>
+    <div class="stats" id="stats"></div>
+    <div class="runmeta" id="runmeta"></div>
+    <div class="exports" style="margin-top:14px">
+      <button class="btn btn-ghost" id="dl-pdf">Download PDF report</button>
+      <button class="btn btn-ghost" id="dl-json">Download JSON</button>
+      <button class="btn btn-primary" id="new-scan">New scan</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Findings</h2>
+    <div class="filters" id="sev-filters"></div>
+    <div class="filters" id="conf-filters"></div>
+    <div class="filters">
+      <input class="search" id="search" placeholder="Filter by file, function, or vulnerability…">
+      <button class="chip" id="expand-all" type="button">Expand all</button>
+      <button class="chip" id="collapse-all" type="button">Collapse all</button>
+    </div>
+    <div id="finding-list" style="margin-top:14px"></div>
+  </div>
+</div>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let picked = [];        // File objects
+let jobId = null;
+let poll = null;
+let data = null;
+const filter = {
+  sev: new Set(['High','Medium','Low']),
+  conf: new Set(['confirmed','likely','uncertain']),
+  q: ''
+};
+
+const CONF_LABEL = {confirmed:'Confirmed', likely:'Likely', uncertain:'Needs review',
+                    dismissed:'Dismissed'};
+const PHASE_HINT = {
+  collecting:'finding source files', chunking:'splitting into functions',
+  baselines:'running rule-based scanners', analyzing:'asking the model about each function',
+  verifying:'re-checking each finding for exploitability', done:'complete'
+};
+
+function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Config ────────────────────────────────────────────────────────────────────
+fetch('/api/config').then(r=>r.json()).then(cfg=>{
+  const sel = $('backend');
+  cfg.backends.forEach(b=>{
+    const o = document.createElement('option');
+    o.value = b.backend;
+    o.textContent = b.model + (b.configured ? '' : ' — no API key');
+    o.disabled = !b.configured;
+    if (b.default && b.configured) o.selected = true;
+    sel.appendChild(o);
+  });
+  $('env-label').textContent = (sel.selectedOptions[0]||{}).textContent || '';
+  $('concurrency').value = cfg.defaults.concurrency;
+  showCache(cfg.cache);
+});
+
+function showCache(c){
+  $('cache-label').textContent = c.entries
+    ? `${c.entries} cached function${c.entries===1?'':'s'} (${(c.bytes/1024).toFixed(0)} KB)`
+    : 'cache empty';
+}
+
+$('backend').addEventListener('change', e=>{
+  $('env-label').textContent = e.target.selectedOptions[0].textContent;
+});
+
+$('clear-cache').addEventListener('click', ()=>{
+  fetch('/api/cache', {method:'DELETE'}).then(r=>r.json()).then(()=>{
+    showCache({entries:0, bytes:0});
+  });
+});
+
+// ── File picking ──────────────────────────────────────────────────────────────
+$('pick-files').addEventListener('click', e=>{ e.stopPropagation(); $('file-input').click(); });
+$('pick-folder').addEventListener('click', e=>{ e.stopPropagation(); $('dir-input').click(); });
+$('drop').addEventListener('click', ()=> $('file-input').click());
+
+function setPicked(list){
+  picked = Array.from(list).filter(f=>/\.(py|js|jsx|php|zip)$/i.test(f.name));
+  const box = $('picked');
+  if (!picked.length){ box.style.display='none'; return; }
+  box.style.display='block';
+  const names = picked.slice(0,12).map(f=>`<li>${esc(f.webkitRelativePath || f.name)}</li>`).join('');
+  const more = picked.length>12 ? `<li>… and ${picked.length-12} more</li>` : '';
+  box.innerHTML = `<b>${picked.length} file${picked.length===1?'':'s'} ready</b><ul>${names}${more}</ul>`;
+  $('path-input').value = '';
+}
+
+$('file-input').addEventListener('change', e=> setPicked(e.target.files));
+$('dir-input').addEventListener('change', e=> setPicked(e.target.files));
+
+const drop = $('drop');
+drop.addEventListener('dragover', e=>{ e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', ()=> drop.classList.remove('over'));
+drop.addEventListener('drop', e=>{
+  e.preventDefault(); drop.classList.remove('over');
+  setPicked(e.dataTransfer.files);
+});
+$('path-input').addEventListener('input', e=>{
+  if (e.target.value.trim()){ picked=[]; $('picked').style.display='none'; }
+});
+
+// ── Start scan ────────────────────────────────────────────────────────────────
+$('scan-btn').addEventListener('click', startScan);
+
+async function startScan(){
+  const path = $('path-input').value.trim();
+  if (!picked.length && !path){
+    alert('Choose files or a folder, or enter a path to scan.');
+    return;
+  }
+  const fd = new FormData();
+  if (path) fd.append('path', path);
+  else picked.forEach(f=> fd.append('files', f, f.webkitRelativePath || f.name));
+  fd.append('verify',   $('verify').checked);
+  fd.append('baselines',$('baselines').checked);
+  fd.append('cache',    $('use-cache').checked);
+  fd.append('backend',  $('backend').value);
+  fd.append('concurrency', $('concurrency').value);
+
+  $('scan-btn').disabled = true;
+  $('results').style.display='none';
+  $('progress').style.display='block';
+  setPhase('starting', 0, 0, '');
+
+  try{
+    const res = await fetch('/api/scan', {method:'POST', body:fd});
+    const body = await res.json();
+    if (!res.ok){ throw new Error(body.error || 'Could not start the scan'); }
+    jobId = body.job_id;
+    $('result-target').textContent = body.target;
+    poll = setInterval(checkStatus, 700);
+  }catch(err){
+    fail(err.message);
+  }
+}
+
+function setPhase(phase, done, total, cur, elapsed){
+  $('phase').textContent = phase;
+  $('phase-hint').textContent = PHASE_HINT[phase] ? '— ' + PHASE_HINT[phase] : '';
+  const fill = $('pfill');
+  if (total > 0){
+    fill.classList.remove('indet');
+    fill.style.width = Math.max(2, (100*done/total)) + '%';
+    $('pcount').textContent = `${done} / ${total}`;
+  } else {
+    fill.classList.add('indet');
+    fill.style.width = '';
+    $('pcount').textContent = '';
+  }
+  $('pcur').textContent = cur || '';
+  $('pelapsed').textContent = elapsed != null ? elapsed.toFixed(0)+'s' : '';
+}
+
+async function checkStatus(){
+  if (!jobId) return;
+  try{
+    const s = await (await fetch(`/api/scan/${jobId}/status`)).json();
+    if (s.error){ return fail(s.error); }
+    setPhase(s.phase, s.done, s.total, s.current, s.elapsed);
+    if (s.ready){
+      clearInterval(poll); poll = null;
+      const r = await fetch(`/api/scan/${jobId}/result`);
+      const body = await r.json();
+      if (!r.ok){ return fail(body.error || 'Scan failed'); }
+      data = body;
+      render();
+    }
+  }catch(err){ /* transient poll failure — keep polling */ }
+}
+
+function fail(msg){
+  if (poll){ clearInterval(poll); poll = null; }
+  $('progress').style.display='none';
+  $('scan-btn').disabled = false;
+  alert('Scan failed: ' + msg);
+}
+
+$('cancel-btn').addEventListener('click', ()=>{
+  if (jobId) fetch(`/api/scan/${jobId}/cancel`, {method:'POST'});
+  if (poll){ clearInterval(poll); poll=null; }
+  $('progress').style.display='none';
+  $('scan-btn').disabled = false;
+});
+
+$('new-scan').addEventListener('click', ()=>{
+  $('results').style.display='none';
+  $('scan-btn').disabled = false;
+  window.scrollTo({top:0, behavior:'smooth'});
+});
+
+$('dl-pdf').addEventListener('click', ()=>{
+  const inc = filter.conf.has('dismissed') ? '1' : '0';
+  window.location = `/api/scan/${jobId}/report.pdf?dismissed=${inc}`;
+});
+$('dl-json').addEventListener('click', ()=>{
+  window.location = `/api/scan/${jobId}/result.json`;
+});
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function render(){
+  $('progress').style.display='none';
+  $('results').style.display='block';
+  $('scan-btn').disabled = false;
+
+  const st = data.stats, m = data.meta;
+
+  $('stats').innerHTML = `
+    <div class="stat high"><div class="n">${st.by_severity.High}</div><div class="l">High</div></div>
+    <div class="stat med"><div class="n">${st.by_severity.Medium}</div><div class="l">Medium</div></div>
+    <div class="stat low"><div class="n">${st.by_severity.Low}</div><div class="l">Low</div></div>
+    <div class="stat ok"><div class="n">${st.dismissed}</div><div class="l">Dismissed</div></div>
+    <div class="stat"><div class="n">${m.files_scanned}</div><div class="l">Files</div></div>
+    <div class="stat"><div class="n">${m.functions_analysed}</div><div class="l">Functions</div></div>
+  `;
+
+  const cached = m.cache_hits ? ` · ${m.cache_hits} from cache` : '';
+  $('runmeta').innerHTML = `
+    <span><b>${m.duration_seconds}s</b> total${cached}</span>
+    <span><b>${m.tokens_total.toLocaleString()}</b> tokens</span>
+    <span>${esc(m.model)}</span>
+    <span>verification ${m.verified ? 'on' : 'off'}</span>
+    <span>${m.files_skipped} file(s) skipped</span>
+  `;
+
+  renderProblems();
+  renderFilters();
+  renderList();
+}
+
+function renderProblems(){
+  const p = data.problems || {}, out = [];
+  if (p.api_errors && p.api_errors.length){
+    out.push(`<div class="note note-err"><b>Model errors during the scan</b><ul>${
+      p.api_errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);
+  }
+  const be = Object.values(p.baseline_errors || {});
+  if (be.length){
+    out.push(`<div class="note note-warn"><b>Cross-check unavailable</b> — findings were not
+      corroborated for these languages.<ul>${
+      be.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);
+  }
+  if (p.parse_errors && p.parse_errors.length){
+    out.push(`<div class="note note-warn"><b>${p.parse_errors.length} file(s) could not be parsed</b><ul>${
+      p.parse_errors.slice(0,5).map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);
+  }
+  if (data.rejected && data.rejected.length){
+    out.push(`<div class="note note-warn"><b>Skipped unsupported uploads:</b> ${
+      esc(data.rejected.slice(0,8).join(', '))}</div>`);
+  }
+  $('problems').innerHTML = out.join('');
+}
+
+function countBy(key, val){
+  return data.findings.filter(f => (key==='sev' ? f.severity : f.confidence) === val).length;
+}
+
+function renderFilters(){
+  $('sev-filters').innerHTML = ['High','Medium','Low'].map(s=>
+    `<span class="chip ${filter.sev.has(s)?'on':''}" data-k="sev" data-v="${s}">
+       ${s}<span class="c">${countBy('sev',s)}</span></span>`).join('');
+  $('conf-filters').innerHTML = ['confirmed','likely','uncertain','dismissed'].map(c=>
+    `<span class="chip ${filter.conf.has(c)?'on':''}" data-k="conf" data-v="${c}">
+       ${CONF_LABEL[c]}<span class="c">${countBy('conf',c)}</span></span>`).join('');
+
+  document.querySelectorAll('.chip[data-k]').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      const set = filter[el.dataset.k];
+      set.has(el.dataset.v) ? set.delete(el.dataset.v) : set.add(el.dataset.v);
+      renderFilters(); renderList();
+    });
+  });
+}
+
+$('search').addEventListener('input', e=>{ filter.q = e.target.value.toLowerCase(); renderList(); });
+$('expand-all').addEventListener('click', ()=> document.querySelectorAll('.f').forEach(f=>f.classList.add('open')));
+$('collapse-all').addEventListener('click', ()=> document.querySelectorAll('.f').forEach(f=>f.classList.remove('open')));
+
+function visible(){
+  return data.findings.filter(f=>{
+    if (!filter.sev.has(f.severity)) return false;
+    if (!filter.conf.has(f.confidence)) return false;
+    if (filter.q){
+      const hay = `${f.file} ${f.function} ${f.vuln_type} ${f.description}`.toLowerCase();
+      if (!hay.includes(filter.q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderList(){
+  const list = visible();
+  const box = $('finding-list');
+
+  if (!list.length){
+    const anyFindings = data.findings.length > 0;
+    box.innerHTML = `<div class="empty">
+      <div class="big">${anyFindings ? 'Nothing matches these filters' : 'No vulnerabilities found'}</div>
+      <div>${anyFindings ? 'Try widening the severity or confidence filters above.'
+        : 'WEBSCAN analysed every function and did not flag anything actionable.'}</div></div>`;
+    return;
+  }
+
+  const groups = {};
+  list.forEach(f=> (groups[f.file] = groups[f.file] || []).push(f));
+
+  box.innerHTML = Object.entries(groups).map(([file, items])=>`
+    <div class="filegroup">
+      <div class="filehead">${esc(file)}<span class="n">${items.length} finding${items.length===1?'':'s'}</span></div>
+      ${items.map(card).join('')}
+    </div>`).join('');
+
+  box.querySelectorAll('.f-head').forEach(h=>{
+    h.addEventListener('click', ()=> h.parentElement.classList.toggle('open'));
+  });
+}
+
+function card(f){
+  const ver = f.verification || {};
+  const tools = (f.corroborated_by || []).map(t=>`<span class="b b-tool">${esc(t)}</span>`).join('');
+  const origSev = f.original_severity
+    ? `<div class="sec"><h4>Severity adjusted</h4><p>${esc(f.original_severity)} → ${esc(f.severity)} by the verification pass.</p></div>` : '';
+
+  return `
+  <div class="f sev-${esc(f.severity)} ${f.confidence==='dismissed'?'dismissed':''}">
+    <div class="f-head">
+      <span class="caret">▶</span>
+      <div class="f-title">
+        <div class="f-name">${esc(f.vuln_type)}</div>
+        <div class="f-loc">${esc(f.file)}:${f.line}${f.function ? ' › '+esc(f.function)+'()' : ''}</div>
+      </div>
+      <div class="badges">
+        <span class="b b-${esc(f.severity)}">${esc(f.severity)}</span>
+        <span class="b b-${esc(f.confidence)}">${esc(CONF_LABEL[f.confidence] || f.confidence)}</span>
+        ${f.entry_point ? '<span class="b b-entry" title="Directly reachable from an HTTP request">Entry point</span>' : ''}
+        ${tools}
+      </div>
+    </div>
+    <div class="f-body">
+      ${f.owasp ? `<div class="sec"><span class="owasp">${esc(f.owasp)}</span></div>` : ''}
+      ${f.description ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
+      ${ver.attack_scenario ? `<div class="sec"><h4>Attack</h4><p>${esc(ver.attack_scenario)}</p></div>` : ''}
+      ${ver.reason ? `<div class="sec"><h4>Verification (${esc(ver.confidence||'')} confidence)</h4>
+        <div class="verbox">${esc(ver.reason)}</div></div>` : ''}
+      ${origSev}
+      ${f.fix ? `<div class="sec"><h4>Suggested fix</h4><div class="fixbox">${esc(f.fix)}</div></div>` : ''}
+      ${f.code ? `<div class="sec"><h4>Code</h4><pre class="code">${esc(f.code)}</pre></div>` : ''}
+    </div>
+  </div>`;
+}
+</script>
+</body>
+</html>

@@ -34,8 +34,28 @@ SEV_COLOR = {"High": C_HIGH, "Medium": C_MEDIUM, "Low": C_LOW, "None": C_NONE}
 _MODEL = "gemini-2.0-flash-lite"
 
 
+C_CONF = {
+    "confirmed": colors.HexColor("#c0392b"),
+    "likely": colors.HexColor("#e67e22"),
+    "uncertain": colors.HexColor("#7f8c8d"),
+    "dismissed": colors.HexColor("#95a5a6"),
+}
+CONF_LABEL = {
+    "confirmed": "Confirmed",
+    "likely": "Likely",
+    "uncertain": "Needs review",
+    "dismissed": "Dismissed by verification",
+}
+
+
 def _severity_color(sev: str) -> colors.Color:
     return SEV_COLOR.get(sev, C_NONE)
+
+
+def _esc(text) -> str:
+    """Escape text for a ReportLab Paragraph (it parses a mini-HTML dialect)."""
+    return (str(text or "")
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
 def _styles():
@@ -77,7 +97,182 @@ def _table_style(header_color=C_HEADER):
     ])
 
 
-# ── Public API ─────────────────────────────────────────────────────────────────
+# ── Public API — scan reports ──────────────────────────────────────────────────
+
+def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
+                         target: str = "", include_dismissed: bool = False) -> str:
+    """Render a report from a core.scanner.scan() result document."""
+    styles = _styles()
+    doc = BaseDocTemplate(output_path, pagesize=A4,
+                          leftMargin=2 * cm, rightMargin=2 * cm,
+                          topMargin=2.5 * cm, bottomMargin=2 * cm)
+    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="normal")
+    doc.addPageTemplates([PageTemplate(id="main", frames=frame)])
+
+    meta = result.get("meta", {})
+    stats = result.get("stats", {})
+    findings = result.get("findings", [])
+    active = [f for f in findings if f.get("confidence") != "dismissed"]
+    dismissed = [f for f in findings if f.get("confidence") == "dismissed"]
+
+    story = []
+
+    # ── Title ─────────────────────────────────────────────────────────────────
+    story.append(Spacer(1, 3 * cm))
+    story.append(Paragraph("WEBSCAN", styles["Title"]))
+    story.append(Paragraph("Security Scan Report", styles["SubTitle"]))
+    story.append(Spacer(1, 0.5 * cm))
+    story.append(HRFlowable(width="100%", thickness=1, color=C_HEADER))
+    story.append(Spacer(1, 0.4 * cm))
+    if target:
+        story.append(Paragraph(f"<b>Target:</b> {_esc(target)}", styles["Body"]))
+    story.append(Paragraph(f"<b>Scanned:</b> {_esc(meta.get('scanned_at', ''))}", styles["Body"]))
+    story.append(Paragraph(f"<b>Model:</b> {_esc(meta.get('model', ''))} "
+                           f"({_esc(meta.get('backend', ''))})", styles["Body"]))
+    story.append(Paragraph(
+        f"<b>Verification pass:</b> {'enabled' if meta.get('verified') else 'disabled'}",
+        styles["Body"]))
+    story.append(PageBreak())
+
+    # ── Summary ───────────────────────────────────────────────────────────────
+    story.append(Paragraph("Summary", styles["H1"]))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=C_HEADER))
+    story.append(Spacer(1, 0.2 * cm))
+
+    sev = stats.get("by_severity", {})
+    conf = stats.get("by_confidence", {})
+    summary_rows = [
+        ["Metric", "Value"],
+        ["Files scanned", str(meta.get("files_scanned", 0))],
+        ["Functions analysed", str(meta.get("functions_analysed", 0))],
+        ["Actionable findings", str(stats.get("actionable", 0))],
+        ["  High severity", str(sev.get("High", 0))],
+        ["  Medium severity", str(sev.get("Medium", 0))],
+        ["  Low severity", str(sev.get("Low", 0))],
+        ["Confirmed", str(conf.get("confirmed", 0))],
+        ["Likely", str(conf.get("likely", 0))],
+        ["Needs review", str(conf.get("uncertain", 0))],
+        ["Dismissed by verification", str(conf.get("dismissed", 0))],
+        ["Scan duration", f"{meta.get('duration_seconds', 0)} s"],
+        ["Tokens used", str(meta.get("tokens_total", 0))],
+        ["Served from cache", str(meta.get("cache_hits", 0))],
+    ]
+    tbl = Table(summary_rows, colWidths=[8 * cm, 8 * cm])
+    tbl.setStyle(_table_style())
+    story.append(tbl)
+    story.append(Spacer(1, 0.5 * cm))
+
+    # ── Findings index ────────────────────────────────────────────────────────
+    if active:
+        story.append(Paragraph("Findings Index", styles["H1"]))
+        story.append(HRFlowable(width="100%", thickness=0.5, color=C_HEADER))
+        story.append(Spacer(1, 0.2 * cm))
+        idx = [["#", "Severity", "Confidence", "Location", "Vulnerability"]]
+        for n, f in enumerate(active, 1):
+            idx.append([
+                str(n),
+                f.get("severity", ""),
+                CONF_LABEL.get(f.get("confidence"), ""),
+                f"{f.get('file', '')}:{f.get('line', '')}",
+                f.get("vuln_type", ""),
+            ])
+        idx_tbl = Table(idx, colWidths=[1 * cm, 2 * cm, 2.6 * cm, 5.4 * cm, 5 * cm],
+                        repeatRows=1)
+        idx_style = _table_style()
+        for i, f in enumerate(active, start=1):
+            idx_style.add("BACKGROUND", (1, i), (1, i),
+                          _severity_color(f.get("severity", "None")))
+            idx_style.add("TEXTCOLOR", (1, i), (1, i), C_WHITE)
+        idx_tbl.setStyle(idx_style)
+        story.append(idx_tbl)
+
+    story.append(PageBreak())
+
+    # ── Detail ────────────────────────────────────────────────────────────────
+    story.append(Paragraph("Findings", styles["H1"]))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=C_HEADER))
+
+    if not active:
+        story.append(Spacer(1, 0.3 * cm))
+        story.append(Paragraph(
+            "No actionable vulnerabilities were found in the scanned code.",
+            styles["Body"]))
+
+    for n, f in enumerate(active, 1):
+        story.extend(_finding_block(n, f, styles))
+
+    # ── Dismissed appendix ────────────────────────────────────────────────────
+    if include_dismissed and dismissed:
+        story.append(PageBreak())
+        story.append(Paragraph("Appendix — Dismissed by Verification", styles["H1"]))
+        story.append(HRFlowable(width="100%", thickness=0.5, color=C_HEADER))
+        story.append(Spacer(1, 0.2 * cm))
+        story.append(Paragraph(
+            "The first pass flagged these, and the verification pass judged them "
+            "not exploitable. They are listed for completeness — review them if a "
+            "scan looks unexpectedly quiet.", styles["Body"]))
+        story.append(Spacer(1, 0.3 * cm))
+        for n, f in enumerate(dismissed, 1):
+            story.extend(_finding_block(n, f, styles, compact=True))
+
+    doc.build(story)
+    return output_path
+
+
+def _finding_block(n: int, f: dict, styles: dict, compact: bool = False) -> list:
+    """One finding rendered as a heading plus labelled paragraphs."""
+    out = []
+    sev = f.get("severity", "Medium")
+    conf = f.get("confidence", "uncertain")
+    loc = f"{f.get('file', '')}:{f.get('line', '')}"
+    fn = f.get("function") or ""
+
+    out.append(Spacer(1, 0.35 * cm))
+    out.append(Paragraph(
+        f"{n}. {_esc(f.get('vuln_type', 'Finding'))} "
+        f"<font color='{_severity_color(sev).hexval()}'>[{_esc(sev)}]</font>",
+        styles["H2"]))
+
+    header_bits = [f"<b>Location:</b> {_esc(loc)}"]
+    if fn:
+        header_bits.append(f"<b>Function:</b> {_esc(fn)}()")
+    header_bits.append(f"<b>Confidence:</b> {_esc(CONF_LABEL.get(conf, conf))}")
+    if f.get("owasp"):
+        header_bits.append(f"<b>OWASP:</b> {_esc(f['owasp'])}")
+    if f.get("corroborated_by"):
+        header_bits.append(
+            f"<b>Also flagged by:</b> {_esc(', '.join(f['corroborated_by']))}")
+    out.append(Paragraph(" &nbsp;·&nbsp; ".join(header_bits), styles["Body"]))
+
+    if f.get("description"):
+        out.append(Paragraph(_esc(f["description"]), styles["Body"]))
+
+    ver = f.get("verification") or {}
+    if ver.get("attack_scenario"):
+        out.append(Paragraph(f"<b>Attack:</b> {_esc(ver['attack_scenario'])}",
+                             styles["Body"]))
+    if ver.get("reason"):
+        out.append(Paragraph(f"<b>Verification:</b> {_esc(ver['reason'])}",
+                             styles["Body"]))
+
+    if not compact and f.get("fix"):
+        out.append(Paragraph(f"<b>Suggested fix:</b> {_esc(f['fix'])}", styles["Body"]))
+
+    if not compact and f.get("code"):
+        snippet = "\n".join(str(f["code"]).splitlines()[:24])
+        out.append(Spacer(1, 0.1 * cm))
+        out.append(Paragraph(
+            _esc(snippet).replace("\n", "<br/>").replace(" ", "&nbsp;"),
+            styles["Code"]))
+
+    out.append(HRFlowable(width="100%", thickness=0.3,
+                          color=colors.HexColor("#dfe4e6")))
+    return out
+
+
+# ── Public API — legacy per-file report ───────────────────────────────────────
+# Superseded by generate_scan_report(). Retained as a scripting entry point for
+# raw analyze_file()/analyze_project() output; nothing in the app calls it.
 
 def generate(scan_result: dict, eval_result: dict | None = None,
              output_path: str = "webscan_report.pdf") -> str:
@@ -85,7 +280,8 @@ def generate(scan_result: dict, eval_result: dict | None = None,
     Generate a PDF report.
 
     scan_result  — output of llm_analyzer.analyze_file / analyze_project
-    eval_result  — optional dict from evaluation/evaluator.py
+    eval_result  — optional metrics dict with a "metrics" key, rendered as a
+                   WEBSCAN-versus-tools comparison table
     output_path  — destination path for the PDF
     """
     styles = _styles()
