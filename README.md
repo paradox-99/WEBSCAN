@@ -1,6 +1,6 @@
 # WEBSCAN
 
-An LLM-powered vulnerability scanner for **Python, JavaScript, and PHP**. It reads
+An LLM-powered vulnerability scanner for **Python, JavaScript, TypeScript, and PHP**. It reads
 source code function by function — no build step, no taint engine — and returns each
 finding with a severity, an OWASP Top 10 category, a plain-English explanation, and a
 concrete fix.
@@ -33,7 +33,12 @@ and press **Start scan**.
 ## How a scan works
 
 1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
-   PHP regex + brace matching). Files with no functions are analysed as a whole.
+   TypeScript `tree-sitter`, PHP regex + brace matching). Files with no functions are
+   analysed as a whole; TypeScript files holding only types, and `.d.ts` stubs, are skipped.
+   Route handlers are detected so the model knows which inputs are attacker-controlled —
+   Express-style `(req, res)` handlers and `router.get(...)` registrations, plus NestJS
+   decorators (`@Get()`, `@Body()`, ...) in TypeScript. Class-level decorators such as
+   `@UseGuards(AuthGuard)` are passed along, so guarded methods aren't flagged as unauthenticated.
 2. **Analyse** — every function is sent to the model concurrently, paced by a shared
    rate limiter that widens automatically when the provider returns a 429.
 3. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. Anything they
@@ -109,8 +114,11 @@ is missing you get a note, not a failure.
 ```bash
 pip install bandit                                    # Python
 npm install -g eslint eslint-plugin-security          # JavaScript
+npm install -g @typescript-eslint/parser typescript   # + TypeScript
 composer global require pheromone/phpcs-security-audit # PHP (needs php-xml)
 ```
+
+Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php`.
 
 ---
 

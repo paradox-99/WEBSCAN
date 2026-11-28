@@ -33,20 +33,34 @@ _REGISTER_PATTERN = re.compile(
 )
 
 
+def _short_name(name: str) -> str:
+    """`UserController.getUser` / `exports.getUser` -> `getUser`."""
+    return name.rsplit(".", 1)[-1]
+
+
 def _mark_registered_handlers(source: str, chunks: list[dict]) -> None:
-    names = {c["name"] for c in chunks if c["name"] != "<anonymous>"}
-    if not names:
-        return
     by_name: dict[str, list[dict]] = {}
+    by_method: dict[str, list[dict]] = {}
     for c in chunks:
+        if c["name"] == "<anonymous>":
+            continue
         by_name.setdefault(c["name"], []).append(c)
+        if "." in c["name"]:
+            by_method.setdefault(_short_name(c["name"]), []).append(c)
+    if not by_name:
+        return
     for match in _REGISTER_PATTERN.finditer(source):
         for ident in re.split(r"[,\s]+", match.group(1)):
             ident = ident.strip()
-            if ident in names:
-                for c in by_name[ident]:
-                    c["is_route"] = True
-                    c.setdefault("entry_kind", "route")
+            if "." in ident:
+                # `router.get('/u', ctrl.getUser)` names a method or export
+                # (`Class.getUser`, `exports.getUser`), never a bare function.
+                targets = by_name.get(ident) or by_method.get(_short_name(ident), [])
+            else:
+                targets = by_name.get(ident, [])
+            for c in targets:
+                c["is_route"] = True
+                c.setdefault("entry_kind", "route")
 
 
 def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict]):

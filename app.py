@@ -31,7 +31,7 @@ BASE_DIR = Path(__file__).parent
 WORK_DIR = BASE_DIR / "uploads"
 WORK_DIR.mkdir(exist_ok=True)
 
-ALLOWED_EXTS = {".py", ".js", ".jsx", ".php"}
+ALLOWED_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".php"}
 ARCHIVE_EXTS = {".zip"}
 
 # Keep finished jobs around so results survive a page refresh, but bound it.
@@ -201,7 +201,7 @@ def api_scan():
             shutil.rmtree(workdir, ignore_errors=True)
             return jsonify({
                 "error": "No supported source files found. "
-                         "WEBSCAN reads .py, .js, .jsx and .php.",
+                         "WEBSCAN reads .py, .js, .jsx, .ts, .tsx and .php.",
                 "rejected": rejected,
             }), 400
 

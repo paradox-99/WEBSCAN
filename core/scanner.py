@@ -32,7 +32,8 @@ from core.verifier import CONFIRMED, DISMISSED, LIKELY, UNCERTAIN
 
 _SEVERITY_ORDER = {"High": 0, "Medium": 1, "Low": 2, "None": 3, "Error": 4}
 
-_BASELINE_FOR = {"python": "Bandit", "javascript": "ESLint", "php": "PHPCS"}
+_BASELINE_FOR = {"python": "Bandit", "javascript": "ESLint",
+                 "typescript": "ESLint", "php": "PHPCS"}
 
 
 @dataclass
@@ -105,7 +106,7 @@ def _run_baseline(filepath: str, language: str) -> tuple[list[dict], str | None]
     from tools import bandit_runner, eslint_runner, phpcs_runner
 
     runner = {"python": bandit_runner, "javascript": eslint_runner,
-              "php": phpcs_runner}.get(language)
+              "typescript": eslint_runner, "php": phpcs_runner}.get(language)
     if runner is None:
         return [], None
 
@@ -163,7 +164,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
 
     if not source_files:
         return _empty_result(backend, model, skipped_total, started,
-                             "No supported source files found (.py, .js, .jsx, .php).")
+                             "No supported source files found "
+                             "(.py, .js, .jsx, .ts, .tsx, .php).")
 
     # ── 2. Chunk (local, fast) ────────────────────────────────────────────────
     state.phase = "chunking"
@@ -222,7 +224,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         nonlocal tokens_in, tokens_out, cache_hits
         if state.cancelled.is_set():
             return None
-        ckey = cache.key_for(chunk["code"], model, "scan")
+        # Context is part of the prompt, so it must be part of the key too.
+        ckey = cache.key_for(chunk["code"] + chunk.get("context", ""), model, "scan")
         if opts.use_cache:
             hit = cache.get(ckey)
             if hit is not None:

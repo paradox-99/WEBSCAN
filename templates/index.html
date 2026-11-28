@@ -177,12 +177,12 @@
 
 <!-- ══ Setup ══ -->
 <div class="card" id="setup">
-  <h2>Scan a codebase <span class="sub">Python · JavaScript · PHP</span></h2>
+  <h2>Scan a codebase <span class="sub">Python · JavaScript · TypeScript · PHP</span></h2>
 
   <div class="drop" id="drop">
     <div class="big">Drop files or a folder here</div>
-    <div class="small">or click to choose &nbsp;·&nbsp; .py .js .jsx .php, or a .zip of your project</div>
-    <input type="file" id="file-input" multiple accept=".py,.js,.jsx,.php,.zip">
+    <div class="small">or click to choose &nbsp;·&nbsp; .py .js .jsx .ts .tsx .php, or a .zip of your project</div>
+    <input type="file" id="file-input" multiple accept=".py,.js,.jsx,.ts,.tsx,.mts,.cts,.php,.zip">
     <input type="file" id="dir-input" webkitdirectory directory multiple>
   </div>
   <div style="margin-top:9px;display:flex;gap:9px">
@@ -332,7 +332,12 @@ $('pick-folder').addEventListener('click', e=>{ e.stopPropagation(); $('dir-inpu
 $('drop').addEventListener('click', ()=> $('file-input').click());
 
 function setPicked(list){
-  picked = Array.from(list).filter(f=>/\.(py|js|jsx|php|zip)$/i.test(f.name));
+  // Skip dependency folders and .d.ts type stubs before uploading — a TS
+  // project's node_modules alone can hold tens of thousands of .ts files.
+  picked = Array.from(list).filter(f=>
+    /\.(py|js|jsx|ts|tsx|mts|cts|php|zip)$/i.test(f.name)
+    && !/\.d\.[mc]?ts$/i.test(f.name)
+    && !/(^|\/)(node_modules|\.git|dist|build|vendor|\.venv|venv)\//.test(f.webkitRelativePath || ''));
   const box = $('picked');
   if (!picked.length){ box.style.display='none'; return; }
   box.style.display='block';

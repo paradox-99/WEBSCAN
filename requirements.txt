@@ -5,4 +5,6 @@ openai
 python-dotenv
 reportlab
 esprima
+tree-sitter
+tree-sitter-typescript
 bandit

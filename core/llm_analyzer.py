@@ -130,6 +130,9 @@ def _build_prompt(chunk: dict, language: str) -> str:
                 "attacker-controlled. Weigh that heavily when judging authentication, "
                 "authorization and input-handling issues.\n"
             )
+    if chunk.get("context"):
+        # e.g. class-level guards that protect this method but sit outside it.
+        entry_hint += f"\nContext outside the function: {chunk['context']}\n"
     return f"""You are an expert security code auditor specializing in {language.upper()}.
 
 Carefully read the function below and determine whether it contains ANY security vulnerability.
@@ -393,7 +396,12 @@ def analyze_chunks(chunks: list[dict], language: str) -> dict:
     }
 
 
-EXT_MAP = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".php": "php"}
+EXT_MAP = {
+    ".py": "python",
+    ".js": "javascript", ".jsx": "javascript",
+    ".ts": "typescript", ".tsx": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".php": "php",
+}
 
 
 def get_chunker(language: str):
@@ -401,6 +409,8 @@ def get_chunker(language: str):
         from core.py_chunker import extract_chunks
     elif language == "javascript":
         from core.js_chunker import extract_chunks
+    elif language == "typescript":
+        from core.ts_chunker import extract_chunks
     elif language == "php":
         from core.php_chunker import extract_chunks
     else:
@@ -428,7 +438,8 @@ _SKIP_DIRS = {
     ".webscan_cache", "site-packages", ".tox", ".mypy_cache", ".pytest_cache",
 }
 # Skip minified / bundled files even outside the dirs above.
-_SKIP_SUFFIXES = (".min.js", ".bundle.js", ".min.jsx")
+# Type declaration files (.d.ts) hold no executable code.
+_SKIP_SUFFIXES = (".min.js", ".bundle.js", ".min.jsx", ".d.ts", ".d.mts", ".d.cts")
 # Hard ceiling: never send a file larger than this to the LLM (bytes).
 _MAX_FILE_BYTES = int(os.getenv("WEBSCAN_MAX_FILE_BYTES", "200000"))
 
