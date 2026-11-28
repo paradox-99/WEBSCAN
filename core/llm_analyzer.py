@@ -369,9 +369,12 @@ def _call_gemini(prompt: str, model: str, limiter=None) -> tuple[dict, int, int]
             config=genai_types.GenerateContentConfig(temperature=_TEMPERATURE),
         )
         in_tok = out_tok = 0
-        if getattr(response, "usage_metadata", None):
-            in_tok = response.usage_metadata.prompt_token_count or 0
-            out_tok = response.usage_metadata.candidates_token_count or 0
+        usage = getattr(response, "usage_metadata", None)
+        if usage:
+            in_tok = usage.prompt_token_count or 0
+            # Thinking tokens are billed as output but reported separately.
+            out_tok = (usage.candidates_token_count or 0) + (
+                getattr(usage, "thoughts_token_count", None) or 0)
         return _parse_raw(response.text), in_tok, out_tok
 
     return _invoke(once, model, limiter)
