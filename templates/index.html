@@ -163,6 +163,15 @@
   #results{display:none}
   .exports{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
 
+  /* ── False positives ── */
+  .b-fp{background:#fff;color:var(--muted);border:1px solid #c3cbd3}
+  .f.fp{opacity:.62;border-left-color:#c3cbd3}
+  .fpbox{background:#f7f9fa;border:1px dashed #c3cbd3;border-radius:6px;padding:9px 12px;
+         font-size:.82rem}
+  .f-actions{margin-top:12px;display:flex;gap:8px;align-items:center}
+  .f-actions .btn{padding:5px 12px;font-size:.78rem;font-weight:500}
+  .chip.fpchip.on{background:#5c6b7a;border-color:#5c6b7a}
+
   /* ── Compare ── */
   .cmpbar{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:14px;
           padding-top:14px;border-top:1px solid var(--line);font-size:.83rem}
@@ -345,12 +354,15 @@ const filter = {
   sev: new Set(['High','Medium','Low']),
   conf: new Set(['confirmed','likely','uncertain']),
   diff: new Set(['new','fixed','unchanged']),
+  fp: false,            // show findings marked as false positives
   q: ''
 };
 const DIFF_LABEL = {new:'New', fixed:'Fixed', unchanged:'Unchanged'};
 
 // The findings currently on screen: a comparison's items, or the scan's own.
 function items(){ return cmp ? cmp.items : data.findings; }
+// ...minus false positives unless they are being shown. Filter counts use this.
+function pool(){ return items().filter(f=> filter.fp || !f.suppressed); }
 
 const CONF_LABEL = {confirmed:'Confirmed', likely:'Likely', uncertain:'Needs review',
                     dismissed:'Dismissed'};
@@ -721,7 +733,8 @@ $('cmp-exit').addEventListener('click', ()=>{
 })();
 
 $('dl-pdf').addEventListener('click', ()=>{
-  const inc = filter.conf.has('dismissed') ? '1' : '0';
+  // The appendix holds dismissed findings and false positives alike.
+  const inc = (filter.conf.has('dismissed') || filter.fp) ? '1' : '0';
   window.location = `/api/scan/${jobId}/report.pdf?dismissed=${inc}`;
 });
 $('dl-json').addEventListener('click', ()=>{
@@ -752,6 +765,7 @@ function render(){
     <span>${esc(m.model)}</span>
     <span>verification ${m.verified ? 'on' : 'off'}</span>
     <span>${m.files_skipped} file(s) skipped</span>
+    ${st.suppressed ? `<span>${st.suppressed} marked false positive</span>` : ''}
   `;
 
   renderProblems();
@@ -787,7 +801,7 @@ function renderProblems(){
 
 function countBy(key, val){
   const field = {sev:'severity', conf:'confidence', diff:'diff'}[key];
-  return items().filter(f => f[field] === val).length;
+  return pool().filter(f => f[field] === val).length;
 }
 
 function renderFilters(){
@@ -797,9 +811,12 @@ function renderFilters(){
   $('sev-filters').innerHTML = ['High','Medium','Low'].map(s=>
     `<span class="chip ${filter.sev.has(s)?'on':''}" data-k="sev" data-v="${s}">
        ${s}<span class="c">${countBy('sev',s)}</span></span>`).join('');
+  const fpCount = items().filter(f=> f.suppressed).length;
   $('conf-filters').innerHTML = ['confirmed','likely','uncertain','dismissed'].map(c=>
     `<span class="chip ${filter.conf.has(c)?'on':''}" data-k="conf" data-v="${c}">
-       ${CONF_LABEL[c]}<span class="c">${countBy('conf',c)}</span></span>`).join('');
+       ${CONF_LABEL[c]}<span class="c">${countBy('conf',c)}</span></span>`).join('') +
+    (fpCount ? `<span class="chip fpchip ${filter.fp?'on':''}" id="fp-chip"
+       title="Findings marked as false positives">False positives<span class="c">${fpCount}</span></span>` : '');
 
   document.querySelectorAll('.chip[data-k]').forEach(el=>{
     el.addEventListener('click', ()=>{
@@ -808,6 +825,10 @@ function renderFilters(){
       renderFilters(); renderList();
     });
   });
+  const fpChip = $('fp-chip');
+  if (fpChip) fpChip.addEventListener('click', ()=>{
+    filter.fp = !filter.fp; renderFilters(); renderList();
+  });
 }
 
 $('search').addEventListener('input', e=>{ filter.q = e.target.value.toLowerCase(); renderList(); });
@@ -815,7 +836,7 @@ $('expand-all').addEventListener('click', ()=> document.querySelectorAll('.f').f
 $('collapse-all').addEventListener('click', ()=> document.querySelectorAll('.f').forEach(f=>f.classList.remove('open')));
 
 function visible(){
-  return items().filter(f=>{
+  return pool().filter(f=>{
     if (cmp && !filter.diff.has(f.diff)) return false;
     if (!filter.sev.has(f.severity)) return false;
     if (!filter.conf.has(f.confidence)) return false;
@@ -881,8 +902,30 @@ function card(f){
     diffSec = `<div class="sec"><h4>Since the earlier scan</h4><p>${esc(f.diff_note)}</p></div>`;
   }
 
+  // False positive: how it was marked, and the way to undo it.
+  const sup = f.suppressed;
+  const scanOf = f.scan_id || jobId;
+  let fpBadge = '', fpSec = '';
+  if (sup){
+    fpBadge = '<span class="b b-fp">False positive</span>';
+    const how = sup.by === 'comment'
+      ? `a <code>webscan-ignore</code> comment on line ${sup.line}`
+      : `you, ${esc(when(sup.marked_at))}`;
+    fpSec = `<div class="sec"><h4>Marked as a false positive</h4><div class="fpbox">
+      By ${how}.${sup.reason ? ` <b>Reason:</b> ${esc(sup.reason)}` : ''}
+      ${sup.code_changed ? '<br><b>The code has changed since it was marked</b> — worth a second look.' : ''}
+      ${sup.by === 'user' ? `<div class="f-actions"><button class="btn btn-ghost" data-unmark="${sup.id}">Unmark</button>
+        <span class="hint">applies to every scan of this target</span></div>` : ''}
+    </div></div>`;
+  } else if (f.diff !== 'fixed' && f.id){
+    // A "fixed" item in a comparison is no longer reported — nothing to mark.
+    fpSec = `<div class="f-actions"><button class="btn btn-ghost" data-mark="${esc(f.id)}"
+      data-scan="${esc(scanOf)}">Mark as false positive</button>
+      <span class="hint">hides it in this and future scans of this target</span></div>`;
+  }
+
   return `
-  <div class="f sev-${esc(f.severity)} ${f.confidence==='dismissed'?'dismissed':''} ${f.diff ? 'diff-'+esc(f.diff) : ''}">
+  <div class="f sev-${esc(f.severity)} ${f.confidence==='dismissed'?'dismissed':''} ${sup?'fp':''} ${f.diff ? 'diff-'+esc(f.diff) : ''}" data-fid="${esc(f.id||'')}">
     <div class="f-head">
       <span class="caret">▶</span>
       <div class="f-title">
@@ -890,6 +933,7 @@ function card(f){
         <div class="f-loc">${esc(f.file)}:${f.line}${f.function ? ' › '+esc(f.function)+'()' : ''}</div>
       </div>
       <div class="badges">
+        ${fpBadge}
         ${diffBadge}
         <span class="b b-${esc(f.severity)}">${esc(f.severity)}</span>
         <span class="b b-${esc(f.confidence)}">${esc(CONF_LABEL[f.confidence] || f.confidence)}</span>
@@ -898,6 +942,7 @@ function card(f){
       </div>
     </div>
     <div class="f-body">
+      ${fpSec && sup ? fpSec : ''}
       ${diffSec}
       ${f.owasp ? `<div class="sec"><span class="owasp">${esc(f.owasp)}</span></div>` : ''}
       ${f.description ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
@@ -907,8 +952,58 @@ function card(f){
       ${origSev}
       ${f.fix ? `<div class="sec"><h4>Suggested fix</h4><div class="fixbox">${esc(f.fix)}</div></div>` : ''}
       ${f.code ? `<div class="sec"><h4>Code</h4><pre class="code">${esc(f.code)}</pre></div>` : ''}
+      ${fpSec && !sup ? fpSec : ''}
     </div>
   </div>`;
+}
+
+// ── Mark / unmark false positives ─────────────────────────────────────────────
+$('finding-list').addEventListener('click', async e=>{
+  const markBtn = e.target.closest('[data-mark]');
+  const unmarkBtn = e.target.closest('[data-unmark]');
+  if (!markBtn && !unmarkBtn) return;
+  e.stopPropagation();
+  let res;
+  if (markBtn){
+    const reason = prompt('Why is this a false positive? (optional — shown to whoever reviews it later)', '');
+    if (reason === null) return;            // cancelled
+    res = await fetch('/api/suppressions', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({scan_id: markBtn.dataset.scan, finding_id: markBtn.dataset.mark, reason})});
+  } else {
+    res = await fetch(`/api/suppressions/${unmarkBtn.dataset.unmark}`, {method:'DELETE'});
+  }
+  if (!res.ok){
+    const body = await res.json().catch(()=>({}));
+    return alert(body.error || 'Could not update the finding.');
+  }
+  await refreshView();
+  loadHistory();
+});
+
+// Re-fetch the scan (and comparison) on screen, keeping open cards open and
+// the scroll position where it was.
+async function refreshView(){
+  const open = new Set([...document.querySelectorAll('.f.open')].map(el=> el.dataset.fid));
+  const y = window.scrollY;
+  const r = await fetch(`/api/scan/${jobId}/result`);
+  if (!r.ok) return;
+  data = await r.json();
+  if (cmp){
+    const other = cmp.base.id === jobId ? cmp.head.id : cmp.base.id;
+    const c = await fetch(`/api/compare?head=${jobId}&base=${other}`);
+    if (c.ok){
+      const body = await c.json();
+      const order = {new:0, fixed:1, unchanged:2}, sev = {High:0, Medium:1, Low:2};
+      body.items.sort((a, b)=> order[a.diff] - order[b.diff] ||
+                               (sev[a.severity] ?? 3) - (sev[b.severity] ?? 3));
+      cmp = body;
+    }
+  }
+  render();
+  if (cmp) renderCompare();
+  document.querySelectorAll('.f').forEach(el=>{ if (open.has(el.dataset.fid)) el.classList.add('open'); });
+  window.scrollTo(0, y);
 }
 </script>
 </body>

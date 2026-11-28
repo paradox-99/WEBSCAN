@@ -21,7 +21,7 @@ from werkzeug.utils import secure_filename
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from core import cache, history
+from core import cache, history, suppress
 from core.compare import compare as compare_scans
 from core.llm_analyzer import available_backends, resolve_backend
 from core.scanner import Cancelled, ScanOptions, ScanState, scan
@@ -228,6 +228,7 @@ def api_scan():
         "concurrency": opts.concurrency,
     }
     backend, model = resolve_backend(opts.backend, opts.model)
+    opts.suppressions = suppress.for_target(label)
     history.create(job_id, label, backend, model, options, rejected)
 
     state = ScanState()
@@ -265,6 +266,9 @@ def _finished(job_id: str):
         return None, (jsonify({"error": "Scan still running"}), 409)
     if row["status"] != history.DONE or row["result"] is None:
         return None, (jsonify({"error": row["error"] or f"Scan {row['status']}"}), 410)
+    # Marks are applied at read time, so marking or unmarking a false
+    # positive shows up in every stored scan of the target immediately.
+    suppress.apply(row["result"], suppress.for_target(row["target"] or ""))
     return row, None
 
 
@@ -374,9 +378,60 @@ def api_compare():
         warnings.append("These scans have different targets.")
 
     diff = compare_scans(base["result"], head["result"])
+    # Which scan each item came from, so the UI can mark it as a false
+    # positive against the right one: fixed items are the earlier scan's.
+    for it in diff["items"]:
+        it["scan_id"] = base["id"] if it["diff"] == "fixed" else head["id"]
     brief = lambda r: {k: r[k] for k in ("id", "created", "target", "model")}
     return jsonify({"base": brief(base), "head": brief(head),
                     "warnings": warnings, **diff})
+
+
+# ── False positives ────────────────────────────────────────────────────────────
+
+def _refresh_target_summaries(target: str) -> None:
+    """Marking a false positive changes the counts of every scan of the
+    target; keep the history list's columns in step."""
+    marks = suppress.for_target(target)
+    for sid in history.done_ids_for_target(target):
+        row = history.get(sid)
+        if row and row["result"]:
+            history.update_summary(sid, suppress.apply(row["result"], marks))
+
+
+@app.route("/api/suppressions", methods=["POST"])
+def api_suppress():
+    body = request.get_json(silent=True) or request.form
+    scan_id = body.get("scan_id", "")
+    finding_id = body.get("finding_id", "")
+    reason = (body.get("reason") or "").strip()[:500]
+    row, err = _finished(scan_id)
+    if err:
+        return err
+    finding = next((f for f in row["result"]["findings"] if f.get("id") == finding_id), None)
+    if finding is None:
+        return jsonify({"error": "Finding not found in that scan"}), 404
+    if (finding.get("suppressed") or {}).get("by") == suppress.BY_USER:
+        return jsonify({"error": "Already marked as a false positive"}), 409
+    mark = suppress.mark(row["target"] or "", finding, reason, scan_id)
+    _refresh_target_summaries(row["target"] or "")
+    return jsonify({"suppression": mark}), 201
+
+
+@app.route("/api/suppressions/<int:sid>", methods=["DELETE"])
+def api_unsuppress(sid: int):
+    mark = suppress.unmark(sid)
+    if mark is None:
+        return jsonify({"error": "Unknown mark"}), 404
+    _refresh_target_summaries(mark["target"])
+    return jsonify({"removed": sid})
+
+
+@app.route("/api/suppressions")
+def api_suppressions():
+    target = request.args.get("target")
+    marks = suppress.for_target(target) if target else suppress.list_all()
+    return jsonify({"suppressions": marks})
 
 
 # ── History ────────────────────────────────────────────────────────────────────

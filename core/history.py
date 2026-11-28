@@ -50,6 +50,22 @@ CREATE TABLE IF NOT EXISTS scans (
     result      BLOB
 );
 CREATE INDEX IF NOT EXISTS scans_created ON scans(created DESC);
+
+-- Findings marked as false positives (see core/suppress.py).
+CREATE TABLE IF NOT EXISTS suppressions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created     REAL NOT NULL,
+    target      TEXT NOT NULL,
+    file        TEXT NOT NULL,
+    function    TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    vuln_type   TEXT,
+    anchor      TEXT NOT NULL DEFAULT '',
+    code_hash   TEXT,
+    reason      TEXT,
+    scan_id     TEXT
+);
+CREATE INDEX IF NOT EXISTS suppressions_target ON suppressions(target);
 """
 
 _SUMMARY_COLS = ("id", "created", "finished", "status", "target", "backend", "model",
@@ -122,6 +138,26 @@ def finish(scan_id: str, result: dict) -> None:
              meta.get("duration_seconds"), meta.get("tokens_total"),
              _pack(result), scan_id))
     prune()
+
+
+def update_summary(scan_id: str, result: dict) -> None:
+    """Refresh the list columns after the visible findings change (e.g. a
+    finding was marked as a false positive). The stored result is untouched."""
+    stats = result.get("stats", {})
+    sev = stats.get("by_severity", {})
+    with _db() as conn:
+        conn.execute(
+            "UPDATE scans SET total=?, actionable=?, high=?, medium=?, low=?, dismissed=?"
+            " WHERE id=?",
+            (stats.get("total"), stats.get("actionable"), sev.get("High"),
+             sev.get("Medium"), sev.get("Low"), stats.get("dismissed"), scan_id))
+
+
+def done_ids_for_target(target: str) -> list[str]:
+    with _db() as conn:
+        rows = conn.execute("SELECT id FROM scans WHERE target=? AND status=?",
+                            (target, DONE)).fetchall()
+    return [r["id"] for r in rows]
 
 
 def fail(scan_id: str, status: str, error: str) -> None:

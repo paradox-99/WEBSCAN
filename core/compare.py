@@ -84,7 +84,8 @@ def _align_files(base_files: set[str], head_files: set[str]) -> dict[str, str]:
 
 
 def _active(f: dict) -> bool:
-    return f.get("confidence") != DISMISSED
+    """Actionable: not dismissed by verification, not marked a false positive."""
+    return f.get("confidence") != DISMISSED and not f.get("suppressed")
 
 
 def compare(base: dict, head: dict) -> dict:
@@ -143,12 +144,14 @@ def compare(base: dict, head: dict) -> dict:
             continue
         old = base_f[pairs[j]]
         if _active(old) and not _active(f):
-            items.append({**old, "diff": "fixed",
-                          "diff_note": "Still flagged, but the verification pass "
-                                       "dismissed it in the later scan."})
+            note = ("Still flagged, but marked as a false positive." if f.get("suppressed")
+                    else "Still flagged, but the verification pass dismissed it "
+                         "in the later scan.")
+            items.append({**old, "diff": "fixed", "diff_note": note})
         elif not _active(old) and _active(f):
-            items.append({**f, "diff": "new",
-                          "diff_note": "Dismissed by verification in the earlier scan."})
+            note = ("Was marked as a false positive in the earlier scan." if old.get("suppressed")
+                    else "Dismissed by verification in the earlier scan.")
+            items.append({**f, "diff": "new", "diff_note": note})
         else:
             changes = [k for k in ("severity", "confidence")
                        if old.get(k) != f.get(k)]

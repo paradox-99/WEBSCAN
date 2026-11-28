@@ -112,8 +112,12 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
     meta = result.get("meta", {})
     stats = result.get("stats", {})
     findings = result.get("findings", [])
-    active = [f for f in findings if f.get("confidence") != "dismissed"]
-    dismissed = [f for f in findings if f.get("confidence") == "dismissed"]
+    # Marked false positives are treated like dismissed findings: left out of
+    # the main report, listed in the appendix when it is requested.
+    active = [f for f in findings
+              if f.get("confidence") != "dismissed" and not f.get("suppressed")]
+    dismissed = [f for f in findings
+                 if f.get("confidence") == "dismissed" or f.get("suppressed")]
 
     story = []
 
@@ -153,6 +157,7 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
         ["Likely", str(conf.get("likely", 0))],
         ["Needs review", str(conf.get("uncertain", 0))],
         ["Dismissed by verification", str(conf.get("dismissed", 0))],
+        ["Marked false positive", str(stats.get("suppressed", 0))],
         ["Scan duration", f"{meta.get('duration_seconds', 0)} s"],
         ["Tokens used", str(meta.get("tokens_total", 0))],
         ["Served from cache", str(meta.get("cache_hits", 0))],
@@ -204,13 +209,14 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
     # ── Dismissed appendix ────────────────────────────────────────────────────
     if include_dismissed and dismissed:
         story.append(PageBreak())
-        story.append(Paragraph("Appendix — Dismissed by Verification", styles["H1"]))
+        story.append(Paragraph("Appendix — Dismissed and False Positives", styles["H1"]))
         story.append(HRFlowable(width="100%", thickness=0.5, color=C_HEADER))
         story.append(Spacer(1, 0.2 * cm))
         story.append(Paragraph(
-            "The first pass flagged these, and the verification pass judged them "
-            "not exploitable. They are listed for completeness — review them if a "
-            "scan looks unexpectedly quiet.", styles["Body"]))
+            "The first pass flagged these, and either the verification pass judged "
+            "them not exploitable or they were marked as false positives. They are "
+            "listed for completeness — review them if a scan looks unexpectedly "
+            "quiet.", styles["Body"]))
         story.append(Spacer(1, 0.3 * cm))
         for n, f in enumerate(dismissed, 1):
             story.extend(_finding_block(n, f, styles, compact=True))
@@ -246,6 +252,13 @@ def _finding_block(n: int, f: dict, styles: dict, compact: bool = False) -> list
 
     if f.get("description"):
         out.append(Paragraph(_esc(f["description"]), styles["Body"]))
+
+    sup = f.get("suppressed")
+    if sup:
+        how = ("a webscan-ignore comment" if sup.get("by") == "comment"
+               else "marked by a reviewer")
+        why = f": {_esc(sup['reason'])}" if sup.get("reason") else ""
+        out.append(Paragraph(f"<b>False positive</b> ({how}){why}", styles["Body"]))
 
     ver = f.get("verification") or {}
     if ver.get("attack_scenario"):

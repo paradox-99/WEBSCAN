@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, verifier
+from core import cache, suppress, verifier
 from core.llm_analyzer import (
     EXT_MAP,
     analyze_function,
@@ -48,6 +48,9 @@ class ScanOptions:
     model: str | None = None
     use_cache: bool = True
     include_dismissed: bool = True
+    # False-positive marks for this target (rows from core.suppress). Matching
+    # findings skip the verification pass, since nobody will act on them.
+    suppressions: list = field(default_factory=list)
 
 
 @dataclass
@@ -286,10 +289,14 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 if abs(f["line"] - b["line"]) == best and tag not in f["corroborated_by"]:
                     f["corroborated_by"].append(tag)
 
+    # ── 5b. False-positive marks and webscan-ignore comments ──────────────────
+    suppress.apply({"findings": findings}, opts.suppressions)
+    to_verify = [f for f in findings if not f.get("suppressed")]
+
     # ── 6. Verification pass ──────────────────────────────────────────────────
-    if opts.verify and findings:
+    if opts.verify and to_verify:
         state.phase = "verifying"
-        state.done, state.total = 0, len(findings)
+        state.done, state.total = 0, len(to_verify)
 
         def verify_one(f: dict):
             nonlocal tokens_in, tokens_out, cache_hits
@@ -316,7 +323,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]))
 
         with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
-            futures = {pool.submit(verify_one, f): f for f in findings}
+            futures = {pool.submit(verify_one, f): f for f in to_verify}
             for fut in as_completed(futures):
                 state.done += 1
                 f = futures[fut]
@@ -357,6 +364,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 "description": b["message"],
                 "fix": "",
                 "code": _read_snippet(abs_file, b["line"]),
+                # Lets a false-positive mark follow this line if it moves.
+                "line_text": _read_snippet(abs_file, b["line"], context=0).strip(),
                 "confidence": CONFIRMED,
                 "corroborated_by": [f"{b['tool']} {b['rule']}".strip()],
                 "verification": None,
@@ -373,9 +382,14 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     state.phase = "done"
     duration = time.time() - started
 
+    stats = _stats(findings, chunks, source_files)
+    # Second application covers the rule-based-only findings added above and
+    # recomputes stats so suppressed findings are not counted as actionable.
+    suppress.apply({"findings": findings, "stats": stats}, opts.suppressions)
+
     return {
         "findings": findings,
-        "stats": _stats(findings, chunks, source_files),
+        "stats": stats,
         "meta": {
             "backend": backend,
             "model": model,

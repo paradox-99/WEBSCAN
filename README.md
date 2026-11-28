@@ -130,6 +130,35 @@ the model rather than the code.
 Uploads are named after the folder, zip or file you uploaded, so re-uploading the
 same folder lines up with its earlier scans.
 
+### Marking false positives
+
+Two ways to tell WEBSCAN a finding isn't real:
+
+- **In the UI** — open the finding and press **Mark as false positive**, with an
+  optional reason. It is hidden from this scan and every other scan of the same
+  target, past and future, and later scans skip its verification call. Show them
+  again with the **False positives** filter chip, and press **Unmark** to undo.
+  If the function's code changes after you marked it, the finding stays hidden but
+  says so, so you can re-check.
+- **In the code** — a `webscan-ignore` comment on the flagged line, the line above
+  it, or the function's first line (to cover the whole function):
+
+  ```python
+  rows = db.execute(sql)  # webscan-ignore[sql-injection]: sql is built from a whitelist
+  ```
+  ```js
+  // webscan-ignore[xss] escaped by the template engine
+  ```
+
+  The part in brackets is optional and limits the ignore to one kind of issue
+  (e.g. `sql-injection`, `xss`, `command-injection`, `path-traversal`,
+  `authorization`, or any word from the vulnerability's name). Bandit and ESLint
+  have their own markers for their findings (`# nosec`, `eslint-disable-line`).
+
+Marks are matched by file, function and type of issue, not line number, so they
+survive edits elsewhere in the file. False positives are left out of the counts
+and the PDF report, except in its appendix.
+
 ### Caching
 
 Findings are keyed by a hash of the function source, the model, and the prompt
@@ -178,6 +207,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/cache.py`, `core/ratelimit.py` | Content-addressed cache, adaptive rate limiter |
 | `core/history.py` | SQLite scan history |
 | `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |
+| `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
