@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from core.chunk_select import is_trivial_body, select
+
 try:
     import esprima
     _ESPRIMA = True
@@ -63,7 +65,18 @@ def _mark_registered_handlers(source: str, chunks: list[dict]) -> None:
                 c.setdefault("entry_kind", "route")
 
 
-def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict]):
+def _esprima_trivial(node, source: str) -> bool:
+    body = node.get("body") or {}
+    rng = body.get("range")
+    if not rng:
+        return False
+    text = source[rng[0]:rng[1]]
+    if body.get("type") == "BlockStatement":
+        text = text[1:-1]
+    return is_trivial_body(text)
+
+
+def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], source: str):
     if node is None:
         return
     if isinstance(node, dict):
@@ -73,34 +86,34 @@ def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict]):
             if loc:
                 start = loc["start"]["line"]
                 end = loc["end"]["line"]
-                if (end - start + 1) >= 3:
-                    params = [
-                        p if isinstance(p, dict) else {}
-                        for p in node.get("params", [])
-                    ]
-                    param_names = []
-                    for p in params:
-                        if p.get("type") == "Identifier":
-                            param_names.append({"name": p.get("name", "")})
-                    name = (node.get("id") or {}).get("name") or "<anonymous>"
-                    is_route = _is_route_handler(param_names)
-                    chunk = {
-                        "name": name,
-                        "start_line": start,
-                        "end_line": end,
-                        "code": _code_slice(lines, start, end),
-                        "file": filepath,
-                        "is_route": is_route,
-                    }
-                    if is_route:
-                        chunk["entry_kind"] = "route"
-                    chunks.append(chunk)
+                params = [
+                    p if isinstance(p, dict) else {}
+                    for p in node.get("params", [])
+                ]
+                param_names = []
+                for p in params:
+                    if p.get("type") == "Identifier":
+                        param_names.append({"name": p.get("name", "")})
+                name = (node.get("id") or {}).get("name") or "<anonymous>"
+                is_route = _is_route_handler(param_names)
+                chunk = {
+                    "name": name,
+                    "start_line": start,
+                    "end_line": end,
+                    "code": _code_slice(lines, start, end),
+                    "file": filepath,
+                    "is_route": is_route,
+                    "trivial": _esprima_trivial(node, source),
+                }
+                if is_route:
+                    chunk["entry_kind"] = "route"
+                chunks.append(chunk)
         for v in node.values():
             if isinstance(v, (dict, list)):
-                _walk_esprima(v, lines, filepath, chunks)
+                _walk_esprima(v, lines, filepath, chunks, source)
     elif isinstance(node, list):
         for item in node:
-            _walk_esprima(item, lines, filepath, chunks)
+            _walk_esprima(item, lines, filepath, chunks, source)
 
 
 def _chunk_with_esprima(source: str, filepath: str) -> list[dict]:
@@ -108,8 +121,8 @@ def _chunk_with_esprima(source: str, filepath: str) -> list[dict]:
     chunks: list[dict] = []
     for parse_fn in (esprima.parseScript, esprima.parseModule):
         try:
-            tree = parse_fn(source, {"loc": True, "tolerant": True})
-            _walk_esprima(tree.toDict(), lines, filepath, chunks)
+            tree = parse_fn(source, {"loc": True, "range": True, "tolerant": True})
+            _walk_esprima(tree.toDict(), lines, filepath, chunks, source)
             return chunks
         except Exception:
             continue
@@ -131,29 +144,50 @@ def _chunk_with_regex(source: str, filepath: str) -> list[dict]:
         if m:
             name = m.group(1) or m.group(2) or "<anonymous>"
             start = i + 1
-            depth = line.count("{") - line.count("}")
+            rest = line[m.start():]
+            depth = rest.count("{") - rest.count("}")
             end = start
-            for j in range(i + 1, len(lines)):
-                depth += lines[j].count("{") - lines[j].count("}")
-                end = j + 1
-                if depth <= 0:
-                    break
-            if (end - start + 1) >= 3:
-                code = "\n".join(lines[start - 1 : end])
-                params_text = line
-                is_route = any(p in params_text for p in ("req,", "res,", "req)", "res)"))
-                chunk = {
-                    "name": name,
-                    "start_line": start,
-                    "end_line": end,
-                    "code": code,
-                    "file": filepath,
-                    "is_route": is_route,
-                }
-                if is_route:
-                    chunk["entry_kind"] = "route"
-                chunks.append(chunk)
+            if "{" in rest and depth <= 0:
+                pass  # one-line body: `function f(x) { return g(x); }`
+            elif ("{" not in rest and "=>" in rest
+                  and rest.split("=>", 1)[1].strip()
+                  and rest.count("(") == rest.count(")")):
+                pass  # one-line expression arrow: `const f = (x) => g(x);`
+            else:
+                for j in range(i + 1, len(lines)):
+                    depth += lines[j].count("{") - lines[j].count("}")
+                    end = j + 1
+                    if depth <= 0:
+                        break
+            code = "\n".join(lines[start - 1 : end])
+            if m.group(2) and "=>" not in code and "function" not in code:
+                continue  # `const x = (a + b) * c;` is not a function
+            is_route = any(p in rest for p in ("req,", "res,", "req)", "res)"))
+            chunk = {
+                "name": name,
+                "start_line": start,
+                "end_line": end,
+                "code": code,
+                "file": filepath,
+                "is_route": is_route,
+                "trivial": _regex_trivial(code[m.start():]),
+            }
+            if is_route:
+                chunk["entry_kind"] = "route"
+            chunks.append(chunk)
     return chunks
+
+
+def _regex_trivial(code: str) -> bool:
+    """Body of a function found by the regex fallback, from its header on."""
+    brace = code.find("{")
+    arrow = code.find("=>")
+    if arrow != -1 and (brace == -1 or arrow < brace) and not code[arrow + 2:].lstrip().startswith("{"):
+        return is_trivial_body(code[arrow + 2:])
+    if brace == -1:
+        return False
+    close = code.rfind("}")
+    return close > brace and is_trivial_body(code[brace + 1:close])
 
 
 _MODULE_CHUNK_MAX_LINES = 300
@@ -184,7 +218,8 @@ def extract_chunks(filepath: str) -> list[dict]:
     # esprima absent, failed to parse (e.g. optional chaining), or found nothing
     if not chunks:
         chunks = _chunk_with_regex(source, filepath)
-    # genuinely function-less file (config, constants) -> analyze the module
+    chunks = select(chunks)
+    # function-less file, or only trivial ones (config, constants) -> analyze the module
     if not chunks and source.strip():
         chunks = [_module_chunk(source, filepath)]
     else:

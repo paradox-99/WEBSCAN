@@ -3,6 +3,8 @@ import re
 import textwrap
 from pathlib import Path
 
+from core.chunk_select import is_trivial_py, select
+
 # Flask/FastAPI/Starlette route registration: @app.route(...), @router.get(...),
 # @blueprint.post(...), @app.websocket(...), etc. Decorators are always calls in
 # these frameworks, so matching "<dot><verb>(" catches both without needing to
@@ -38,8 +40,6 @@ def extract_chunks(filepath: str) -> list[dict]:
         def _record(self, node):
             start = node.lineno
             end = node.end_lineno
-            if (end - start + 1) < 3:
-                return
             code = "\n".join(lines[start - 1 : end])
             code = textwrap.dedent(code)
             is_route = _is_route_handler(node, source)
@@ -50,10 +50,11 @@ def extract_chunks(filepath: str) -> list[dict]:
                 "code": code,
                 "file": filepath,
                 "is_route": is_route,
+                "trivial": is_trivial_py(node),
             }
             if is_route:
                 chunk["entry_kind"] = "route"
             chunks.append(chunk)
 
     Visitor().visit(tree)
-    return chunks
+    return select(chunks)

@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from core.chunk_select import is_trivial_body, select
+
 
 _FUNC_PATTERN = re.compile(
     r"(?:(?:public|protected|private|static|abstract|final)\s+)*"
@@ -47,8 +49,6 @@ def extract_chunks(filepath: str) -> list[dict]:
                     break
 
         end_line = source[:end_pos].count("\n") + 1
-        if (end_line - start_line + 1) < 3:
-            continue
 
         code = "\n".join(lines[start_line - 1 : end_line])
         is_route = bool(_SUPERGLOBAL_RE.search(code))
@@ -59,9 +59,10 @@ def extract_chunks(filepath: str) -> list[dict]:
             "code": code,
             "file": filepath,
             "is_route": is_route,
+            "trivial": is_trivial_body(source[brace_pos + 1:end_pos], "php"),
         }
         if is_route:
             chunk["entry_kind"] = "superglobal"
         chunks.append(chunk)
 
-    return chunks
+    return select(chunks)

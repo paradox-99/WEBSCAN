@@ -14,6 +14,7 @@ NestJS decorators such as `@Get()` or `@Body()`.
 import re
 from pathlib import Path
 
+from core.chunk_select import is_trivial_body, select
 from core.js_chunker import (
     _chunk_with_regex,
     _mark_registered_handlers,
@@ -68,11 +69,17 @@ _REQUEST_PARAM_DECORATORS = {"Body", "Query", "Param", "Req", "Request",
 _ROUTER_RECEIVER = re.compile(r"^(?:app|router|route|api|server)\w*$")
 _ROUTER_VERBS = {"get", "post", "put", "delete", "patch", "all", "use", "ws"}
 
-_MIN_LINES = 3
-
 
 def _text(node) -> str:
     return node.text.decode("utf-8", "replace") if node is not None else ""
+
+
+def _is_trivial(fn) -> bool:
+    body = fn.child_by_field_name("body")
+    text = _text(body)
+    if body is not None and body.type == "statement_block":
+        text = text[1:-1]
+    return is_trivial_body(text)
 
 
 def _decorator_name(dec) -> str:
@@ -194,28 +201,28 @@ def _walk(node, lines, filepath, chunks, class_name=None, class_ctx=""):
         decorators = _leading_decorators(node) if node.type == "method_definition" else []
         start = min([node.start_point.row] + [d.start_point.row for d in decorators]) + 1
         end = node.end_point.row + 1
-        if end - start + 1 >= _MIN_LINES:
-            name, inline_route = _function_name(node, class_name)
-            param_names, request_decorated = _param_info(node)
-            is_route = (
-                inline_route
-                or request_decorated
-                or any(n in _ROUTE_PARAM_NAMES for n in param_names)
-                or any(_decorator_name(d) in _ROUTE_METHOD_DECORATORS for d in decorators)
-            )
-            chunk = {
-                "name": name,
-                "start_line": start,
-                "end_line": end,
-                "code": "\n".join(lines[start - 1:end]),
-                "file": filepath,
-                "is_route": is_route,
-            }
-            if is_route:
-                chunk["entry_kind"] = "route"
-            if class_ctx and node.type == "method_definition":
-                chunk["context"] = f"Enclosing class {class_name} is decorated with: {class_ctx}"
-            chunks.append(chunk)
+        name, inline_route = _function_name(node, class_name)
+        param_names, request_decorated = _param_info(node)
+        is_route = (
+            inline_route
+            or request_decorated
+            or any(n in _ROUTE_PARAM_NAMES for n in param_names)
+            or any(_decorator_name(d) in _ROUTE_METHOD_DECORATORS for d in decorators)
+        )
+        chunk = {
+            "name": name,
+            "start_line": start,
+            "end_line": end,
+            "code": "\n".join(lines[start - 1:end]),
+            "file": filepath,
+            "is_route": is_route,
+            "trivial": _is_trivial(node),
+        }
+        if is_route:
+            chunk["entry_kind"] = "route"
+        if class_ctx and node.type == "method_definition":
+            chunk["context"] = f"Enclosing class {class_name} is decorated with: {class_ctx}"
+        chunks.append(chunk)
 
     for child in node.named_children:
         _walk(child, lines, filepath, chunks, class_name, class_ctx)
@@ -256,6 +263,7 @@ def extract_chunks(filepath: str) -> list[dict]:
     if not chunks:
         # tree-sitter missing, or nothing recognised — best-effort regex pass.
         chunks = _chunk_with_regex(source, filepath)
+    chunks = select(chunks)
     if not chunks and source.strip():
         return [_module_chunk(source, filepath)]
     _mark_registered_handlers(source, chunks)

@@ -156,7 +156,9 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
 ## How a scan works
 
 1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
-   TypeScript `tree-sitter`, PHP regex + brace matching). Files with no functions are
+   TypeScript `tree-sitter`, PHP regex + brace matching). One- and two-line functions are
+   analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
+   already inside a larger function. JavaScript and TypeScript files with no functions are
    analysed as a whole; TypeScript files holding only types, and `.d.ts` stubs, are skipped.
    Route handlers are detected so the model knows which inputs are attacker-controlled —
    Express-style `(req, res)` handlers and `router.get(...)` registrations, plus NestJS
