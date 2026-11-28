@@ -30,6 +30,95 @@ and press **Start scan**.
 
 ---
 
+## Command line
+
+```bash
+python cli.py scan src/                           # text report in the terminal
+python cli.py scan . -o webscan.sarif -o report.pdf
+python cli.py scan . --fail-on medium -q          # CI gate: exit 1 on medium+
+python cli.py estimate src/                       # cost and time, no scan
+```
+
+| Option | Meaning |
+|---|---|
+| `-o [FORMAT:]PATH` | Write a report; format from the extension (`.sarif` `.json` `.md` `.pdf` `.txt`) or explicit, e.g. `markdown:$GITHUB_STEP_SUMMARY`. Repeatable. |
+| `-f text\|json\|sarif\|markdown\|none` | What to print on stdout (default `text`; `-v` adds descriptions and fixes). |
+| `--fail-on high\|medium\|low\|none` | Exit 1 if any actionable finding is at least this severe (default `high`). |
+| `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence. |
+| `--backend`, `--model` | Pick the model for this run. |
+| `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Bandit/ESLint/PHPCS cross-check, or the cache. |
+| `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
+| `--repo-root DIR` | SARIF paths are made relative to this (default: current directory). |
+
+**Exit codes:** `0` nothing at or above `--fail-on` · `1` findings at or above it ·
+`2` error, or an **incomplete** scan — if any function couldn't be analysed (rate
+limit, quota) the run fails rather than passing with missing results; add
+`--allow-incomplete` to accept partial results. Ctrl-C cancels cleanly.
+
+CLI scans are saved to the same history as the web UI, so you can open, compare and
+mark them there. `webscan-ignore` comments and false-positive marks apply as usual.
+
+---
+
+## GitHub Action
+
+Scan every push and pull request; findings show up in the repository's **Security →
+Code scanning** tab, inline on pull requests, and in the job summary.
+
+```yaml
+# .github/workflows/webscan.yml
+name: WEBSCAN
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+jobs:
+  webscan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: paradox-99/WEBSCAN@main
+        with:
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          fail-on: high
+```
+
+Add the key under **Settings → Secrets and variables → Actions**. A full example is in
+[`examples/webscan-workflow.yml`](examples/webscan-workflow.yml).
+
+| Input | Default | |
+|---|---|---|
+| `path` | `.` | Files or directories to scan, space-separated. |
+| `backend` / `model` | `gemini` / its default | Model to use. |
+| `gemini-api-key` / `groq-api-key` / `deepseek-api-key` | | Key for the chosen backend, from a secret. |
+| `fail-on` | `high` | Fail the job on findings at least this severe (`none` never fails). |
+| `min-confidence` | `uncertain` | Drop findings below this confidence. |
+| `verify` / `baselines` | `true` | Verification pass / Bandit cross-check. |
+| `upload-sarif` | `true` | Upload to code scanning. |
+| `cache` | `true` | Keep model results between runs, so each run only pays for changed functions. |
+| `rpm`, `concurrency` | `30`, `6` | Raise `rpm` on a paid key. |
+| `allow-incomplete` | `false` | Don't fail when some functions couldn't be analysed. |
+
+Outputs: `sarif-file`, and `exit-code` (`0`, `1`, `2`, or `skipped`).
+
+Notes:
+
+- Results are uploaded before the job fails, so a failing run still shows its alerts.
+- Pull requests from forks don't receive secrets; the scan is then **skipped with a
+  warning** instead of failing every outside contribution.
+- Code scanning is free on public repositories; private repositories need GitHub
+  Code Security. With `upload-sarif: false` the job summary and the SARIF file
+  (e.g. via `actions/upload-artifact`) still work anywhere.
+- Alerts are keyed on file, function and kind of issue, not line number, so an
+  alert survives edits elsewhere in the file instead of closing and reopening.
+- `webscan-ignore` comments are reported to code scanning as in-source
+  suppressions.
+
+---
+
 ## How a scan works
 
 1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
@@ -76,7 +165,7 @@ Copy `.env.example` to `.env` in the project root. Any **one** key is enough.
 LLM_BACKEND=gemini
 
 GEMINI_API_KEY=...
-LLM_MODEL=gemini-3.1-flash-lite      # fast + cheap, good default
+LLM_MODEL=gemini-3.5-flash-lite      # fast + cheap, good default
 
 GROQ_API_KEY=...
 GROQ_MODEL=openai/gpt-oss-120b       # strongest precision in our testing
@@ -219,6 +308,8 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | Path | What it is |
 |---|---|
 | `app.py` | Flask web interface and scan-job API |
+| `cli.py` | Command line (`scan`, `estimate`) |
+| `action.yml` | GitHub Action |
 | `templates/index.html` | The UI |
 | `core/scanner.py` | Scan orchestration: chunk → analyse → corroborate → verify |
 | `core/llm_analyzer.py` | Prompting, multi-backend dispatch, retry/backoff |
@@ -231,3 +322,4 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
+| `report/formats.py` | SARIF, Markdown and terminal output |

@@ -1,0 +1,29 @@
+# Copy to .github/workflows/webscan.yml in the repository you want to scan,
+# and add your API key as a repository secret (Settings → Secrets and
+# variables → Actions → New repository secret → GEMINI_API_KEY).
+name: WEBSCAN
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write   # upload results to code scanning
+  actions: read            # needed by code scanning upload in private repos
+
+jobs:
+  webscan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: paradox-99/WEBSCAN@main
+        with:
+          path: .                     # or e.g. "src api"
+          backend: gemini
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          fail-on: high               # high | medium | low | none
+          # min-confidence: likely    # hide "needs review" findings
+          # rpm: 120                  # raise on a paid key

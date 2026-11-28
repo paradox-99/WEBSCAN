@@ -1,0 +1,176 @@
+name: WEBSCAN
+description: >-
+  LLM-powered vulnerability scan for Python, JavaScript, TypeScript and PHP.
+  Findings appear in GitHub code scanning and the job summary.
+author: paradox-99
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Files or directories to scan, space-separated, relative to the repository root.
+    default: "."
+  backend:
+    description: Model provider — gemini, groq or deepseek.
+    default: gemini
+  model:
+    description: Model name override (default is the backend's default model).
+    default: ""
+  gemini-api-key:
+    description: Gemini API key (needed when backend is gemini). Pass it from a secret.
+    default: ""
+  groq-api-key:
+    description: Groq API key (needed when backend is groq). Pass it from a secret.
+    default: ""
+  deepseek-api-key:
+    description: DeepSeek API key (needed when backend is deepseek). Pass it from a secret.
+    default: ""
+  fail-on:
+    description: Fail the job if any finding is at least this severe — high, medium, low or none.
+    default: high
+  min-confidence:
+    description: Drop findings below this confidence — confirmed, likely or uncertain.
+    default: uncertain
+  verify:
+    description: Run the second-pass exploitability check (cuts false positives, costs extra calls).
+    default: "true"
+  baselines:
+    description: Cross-check with Bandit (installed) and ESLint/PHPCS (if present on the runner).
+    default: "true"
+  upload-sarif:
+    description: Upload results to GitHub code scanning (needs `security-events write` permission).
+    default: "true"
+  sarif-file:
+    description: Where to write the SARIF report.
+    default: webscan.sarif
+  category:
+    description: Code scanning category, to tell several WEBSCAN runs in one repository apart.
+    default: webscan
+  cache:
+    description: Cache model results between runs, so unchanged functions cost nothing.
+    default: "true"
+  concurrency:
+    description: Parallel model calls (default 6).
+    default: ""
+  rpm:
+    description: Request budget per minute (default 30). Raise it on a paid key.
+    default: ""
+  allow-incomplete:
+    description: Don't fail when some functions could not be analysed (e.g. rate limits).
+    default: "false"
+  python-version:
+    description: Python used to run WEBSCAN.
+    default: "3.12"
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: 0 = passed, 1 = findings at or above fail-on, 2 = error or incomplete scan, skipped = no API key.
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: ${{ github.action_path }}/requirements.txt
+
+    - name: Install WEBSCAN
+      shell: bash
+      run: python -m pip install --quiet --disable-pip-version-check -r "$GITHUB_ACTION_PATH/requirements.txt"
+
+    - name: Restore WEBSCAN result cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/webscan-cache
+        # A fresh key per commit; restore-keys picks up the most recent cache
+        # for this backend, so each run only pays for functions that changed.
+        key: webscan-${{ runner.os }}-${{ inputs.backend }}-${{ inputs.model }}-${{ github.sha }}
+        restore-keys: |
+          webscan-${{ runner.os }}-${{ inputs.backend }}-${{ inputs.model }}-
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        GROQ_API_KEY: ${{ inputs.groq-api-key }}
+        DEEPSEEK_API_KEY: ${{ inputs.deepseek-api-key }}
+        LLM_BACKEND: ${{ inputs.backend }}
+        WEBSCAN_CACHE_DIR: ${{ runner.temp }}/webscan-cache
+        IN_PATH: ${{ inputs.path }}
+        IN_BACKEND: ${{ inputs.backend }}
+        IN_MODEL: ${{ inputs.model }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        IN_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
+        IN_VERIFY: ${{ inputs.verify }}
+        IN_BASELINES: ${{ inputs.baselines }}
+        IN_SARIF: ${{ inputs.sarif-file }}
+        IN_CACHE: ${{ inputs.cache }}
+        IN_CONCURRENCY: ${{ inputs.concurrency }}
+        IN_RPM: ${{ inputs.rpm }}
+        IN_ALLOW_INCOMPLETE: ${{ inputs.allow-incomplete }}
+      run: |
+        set +e
+        echo "sarif-file=$IN_SARIF" >> "$GITHUB_OUTPUT"
+
+        # Pull requests from forks don't receive secrets. Skip with a warning
+        # rather than failing every outside contribution.
+        key_var="$(echo "$IN_BACKEND" | tr '[:lower:]' '[:upper:]')_API_KEY"
+        if [ -z "${!key_var}" ]; then
+          echo "::warning title=WEBSCAN skipped::No API key for '$IN_BACKEND' (set the ${IN_BACKEND}-api-key input; forked pull requests don't receive secrets)."
+          echo "exit-code=skipped" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        args=(scan --backend "$IN_BACKEND" --fail-on "$IN_FAIL_ON"
+              --min-confidence "$IN_MIN_CONFIDENCE"
+              --repo-root "$GITHUB_WORKSPACE" --no-history --no-color
+              -o "sarif:$IN_SARIF" -o "markdown:$GITHUB_STEP_SUMMARY")
+        [ -n "$IN_MODEL" ] && args+=(--model "$IN_MODEL")
+        [ "$IN_VERIFY" = "true" ] || args+=(--no-verify)
+        [ "$IN_BASELINES" = "true" ] || args+=(--no-baselines)
+        [ "$IN_CACHE" = "true" ] || args+=(--no-cache)
+        [ -n "$IN_CONCURRENCY" ] && args+=(--concurrency "$IN_CONCURRENCY")
+        [ -n "$IN_RPM" ] && args+=(--rpm "$IN_RPM")
+        [ "$IN_ALLOW_INCOMPLETE" = "true" ] && args+=(--allow-incomplete)
+
+        read -ra paths <<< "$IN_PATH"
+        python "$GITHUB_ACTION_PATH/cli.py" "${args[@]}" -- "${paths[@]}"
+        code=$?
+        # A Python crash also exits 1. A real "findings" exit always writes
+        # the SARIF first, so 1 without it is an error, not findings.
+        if [ "$code" = 1 ] && [ ! -s "$IN_SARIF" ]; then code=2; fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -s "$IN_SARIF" ]; then echo "sarif-written=true" >> "$GITHUB_OUTPUT"; fi
+        exit 0
+
+    - name: Upload to code scanning
+      if: inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-written == 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: ${{ inputs.category }}
+
+    # The verdict comes last, so results are uploaded even when the job fails.
+    - name: Result
+      if: steps.scan.outputs.exit-code != 'skipped'
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        case "$CODE" in
+          0) echo "WEBSCAN passed." ;;
+          1) echo "::error title=WEBSCAN::Findings at or above '$FAIL_ON' severity — see the job summary and code scanning alerts."
+             exit 1 ;;
+          *) echo "::error title=WEBSCAN::The scan failed or was incomplete (exit $CODE) — see the Scan step log."
+             exit 2 ;;
+        esac
