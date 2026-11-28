@@ -1,0 +1,141 @@
+# WEBSCAN
+
+An LLM-powered vulnerability scanner for **Python, JavaScript, and PHP**. It reads
+source code function by function — no build step, no taint engine — and returns each
+finding with a severity, an OWASP Top 10 category, a plain-English explanation, and a
+concrete fix.
+
+Unlike a pure signature scanner, it catches logic-level bugs that have no syntactic
+pattern: a login route that never checks the password, a JWT verified with the wrong
+algorithm, an object built straight from user input.
+
+---
+
+## Quick start
+
+```bash
+# 1. install
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+# 2. add at least one API key  (see Configuration)
+cp .env.example .env
+
+# 3. run
+python app.py          # → http://127.0.0.1:5000
+```
+
+Then open the page, drop in files or a folder (or paste a path on this machine),
+and press **Start scan**.
+
+---
+
+## How a scan works
+
+1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
+   PHP regex + brace matching). Files with no functions are analysed as a whole.
+2. **Analyse** — every function is sent to the model concurrently, paced by a shared
+   rate limiter that widens automatically when the provider returns a 429.
+3. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. Anything they
+   independently flag on the same lines marks the finding as corroborated. Issues
+   *only* they found are reported too, so nothing is lost.
+4. **Verify** — each flagged function goes back to the model with the claim made
+   about it and a instruction to argue the other side: is this actually reachable
+   and exploitable? This is what separates real findings from noise.
+5. **Report** — results in the browser, plus PDF and JSON export.
+
+### Confidence levels
+
+| Level | Meaning |
+|---|---|
+| **Confirmed** | Verification says exploitable **and** a rule-based tool flagged the same lines. |
+| **Likely** | Verification says exploitable. |
+| **Needs review** | Verification was inconclusive or unavailable. |
+| **Dismissed** | Verification judged it not exploitable. Hidden by default, one click to show. |
+
+Dismissed findings are never deleted — the model is occasionally wrong in both
+directions, so they stay one filter-click away and can be included in the PDF.
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env` in the project root. Any **one** key is enough.
+`.env` is git-ignored, so your keys stay local.
+
+```ini
+# pick the default backend: gemini | groq | deepseek
+LLM_BACKEND=gemini
+
+GEMINI_API_KEY=...
+LLM_MODEL=gemini-3.1-flash-lite      # fast + cheap, good default
+
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-120b       # strongest precision in our testing
+
+DEEPSEEK_API_KEY=...
+DEEPSEEK_MODEL=deepseek-v4-pro       # highest recall, ~4x slower and pricier
+```
+
+You can switch backends per scan from the **Model** dropdown without editing `.env`.
+
+### Tuning
+
+| Variable | Default | What it does |
+|---|---|---|
+| `WEBSCAN_CONCURRENCY` | `6` | Functions analysed in parallel. |
+| `WEBSCAN_RPM` | `30` | Request budget per minute. Raise it on a paid key. |
+| `WEBSCAN_CACHE_DAYS` | `30` | How long cached findings stay valid. |
+| `WEBSCAN_MAX_FILE_BYTES` | `200000` | Files larger than this are skipped. |
+| `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
+| `WEBSCAN_PORT` | `5000` | Server port. |
+
+**On a free API tier**, leave the defaults. The limiter backs off on its own when it
+sees a 429, so a scan slows down rather than failing.
+
+### Caching
+
+Findings are keyed by a hash of the function source, the model, and the prompt
+version, so re-scanning a project only pays for what changed. In practice a repeat
+scan is near-instant and free. Clear it from the UI, or delete `.webscan_cache/`.
+
+---
+
+## Optional: the rule-based cross-check
+
+The cross-check works with whatever is installed and degrades gracefully — if a tool
+is missing you get a note, not a failure.
+
+```bash
+pip install bandit                                    # Python
+npm install -g eslint eslint-plugin-security          # JavaScript
+composer global require pheromone/phpcs-security-audit # PHP (needs php-xml)
+```
+
+---
+
+## What it does not do
+
+- **No cross-function reasoning.** Each function is judged on its own, so a bug that
+  only exists across a call chain can be missed.
+- **False positives still happen.** Verification cuts them substantially but does not
+  eliminate them — treat *Needs review* as a lead, not a verdict.
+- **Not a replacement for a taint engine.** It is strongest on logic bugs that CodeQL
+  and friends are structurally blind to, and weakest where they are strongest.
+  Running both is the point.
+
+---
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `app.py` | Flask web interface and scan-job API |
+| `templates/index.html` | The UI |
+| `core/scanner.py` | Scan orchestration: chunk → analyse → corroborate → verify |
+| `core/llm_analyzer.py` | Prompting, multi-backend dispatch, retry/backoff |
+| `core/verifier.py` | Second-pass exploitability confirmation |
+| `core/cache.py`, `core/ratelimit.py` | Content-addressed cache, adaptive rate limiter |
+| `core/*_chunker.py` | Per-language function extraction |
+| `tools/` | Bandit / ESLint / PHPCS wrappers |
+| `report/report_generator.py` | PDF reports |
