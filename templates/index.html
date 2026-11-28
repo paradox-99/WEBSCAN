@@ -162,6 +162,31 @@
 
   #results{display:none}
   .exports{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
+
+  /* ── History ── */
+  #history{display:none}
+  #history h2 .btn{margin-left:auto;padding:4px 12px;font-size:.76rem;font-weight:500}
+  .htable{width:100%;border-collapse:collapse;font-size:.82rem}
+  .htable th{text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.4px;
+             color:var(--muted);font-weight:600;padding:0 8px 7px;border-bottom:1px solid var(--line)}
+  .htable td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .htable tr.row{cursor:pointer}
+  .htable tr.row:hover td{background:#fafbfc}
+  .htable tr.current td{background:#f2f7fe}
+  .htable tr.off{cursor:default;color:var(--muted)}
+  .htable .tgt{font-family:ui-monospace,monospace;max-width:330px;overflow:hidden;
+               text-overflow:ellipsis;white-space:nowrap}
+  .htable .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cnt{display:inline-block;min-width:22px;text-align:center;padding:1px 6px;border-radius:9px;
+       font-size:.72rem;font-weight:700;color:#fff;margin-right:3px}
+  .cnt.h{background:var(--high)} .cnt.m{background:var(--med)} .cnt.l{background:var(--low);color:#4a3f10}
+  .cnt.zero{background:#eef1f4;color:var(--muted)}
+  .st{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+  .st-done{color:var(--ok)} .st-running{color:var(--acc)}
+  .st-error,.st-interrupted{color:var(--high)} .st-cancelled{color:var(--muted)}
+  .del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:1rem;
+       padding:2px 6px;border-radius:5px}
+  .del:hover{color:var(--high);background:#fdf2f2}
 </style>
 </head>
 <body>
@@ -225,6 +250,17 @@
     <button class="btn btn-ghost" id="clear-cache" type="button">Clear cache</button>
     <span class="hint" id="cache-label"></span>
   </div>
+</div>
+
+<!-- ══ History ══ -->
+<div class="card" id="history">
+  <h2>Past scans <span class="sub" id="history-count"></span>
+      <button class="btn btn-ghost" id="clear-history" type="button">Clear history</button></h2>
+  <table class="htable">
+    <thead><tr><th>When</th><th>Target</th><th>Model</th><th>Findings</th>
+               <th>Status</th><th>Time</th><th></th></tr></thead>
+    <tbody id="history-rows"></tbody>
+  </table>
 </div>
 
 <!-- ══ Progress ══ -->
@@ -389,8 +425,10 @@ async function startScan(){
     const body = await res.json();
     if (!res.ok){ throw new Error(body.error || 'Could not start the scan'); }
     jobId = body.job_id;
+    setHash(jobId);
     $('result-target').textContent = body.target;
     poll = setInterval(checkStatus, 700);
+    loadHistory();
   }catch(err){
     fail(err.message);
   }
@@ -421,34 +459,160 @@ async function checkStatus(){
     setPhase(s.phase, s.done, s.total, s.current, s.elapsed);
     if (s.ready){
       clearInterval(poll); poll = null;
-      const r = await fetch(`/api/scan/${jobId}/result`);
-      const body = await r.json();
-      if (!r.ok){ return fail(body.error || 'Scan failed'); }
-      data = body;
-      render();
+      await showResult(jobId);
+      loadHistory();
     }
   }catch(err){ /* transient poll failure — keep polling */ }
+}
+
+async function showResult(id){
+  const r = await fetch(`/api/scan/${id}/result`);
+  const body = await r.json();
+  if (!r.ok){ return fail(body.error || 'Scan failed'); }
+  jobId = id;
+  data = body;
+  $('result-target').textContent = body.target || '';
+  render();
+  markCurrent();
 }
 
 function fail(msg){
   if (poll){ clearInterval(poll); poll = null; }
   $('progress').style.display='none';
   $('scan-btn').disabled = false;
+  loadHistory();
   alert('Scan failed: ' + msg);
 }
 
-$('cancel-btn').addEventListener('click', ()=>{
-  if (jobId) fetch(`/api/scan/${jobId}/cancel`, {method:'POST'});
+$('cancel-btn').addEventListener('click', async ()=>{
+  if (jobId) await fetch(`/api/scan/${jobId}/cancel`, {method:'POST'});
   if (poll){ clearInterval(poll); poll=null; }
   $('progress').style.display='none';
   $('scan-btn').disabled = false;
+  setHash(null);
+  setTimeout(loadHistory, 800);   // let the worker record the cancellation
 });
 
 $('new-scan').addEventListener('click', ()=>{
   $('results').style.display='none';
   $('scan-btn').disabled = false;
+  jobId = null; setHash(null); markCurrent();
   window.scrollTo({top:0, behavior:'smooth'});
 });
+
+// ── History ───────────────────────────────────────────────────────────────────
+let historyTimer = null;
+
+function setHash(id){
+  // window.history explicitly: the page also has an element with id="history".
+  window.history.replaceState(null, '', id ? `#scan=${id}` : location.pathname);
+}
+
+function when(ts){
+  const d = new Date(ts * 1000), now = new Date();
+  const time = d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+  return d.toLocaleDateString([], {month:'short', day:'numeric',
+    year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric'}) + ` ${time}`;
+}
+
+function counts(s){
+  if (s.status !== 'done') return '<span class="hint">—</span>';
+  return [['h', s.high], ['m', s.medium], ['l', s.low]].map(([c, n])=>
+    `<span class="cnt ${n ? c : 'zero'}" title="${({h:'High',m:'Medium',l:'Low'})[c]}">${n || 0}</span>`).join('');
+}
+
+function statusCell(s){
+  if (s.status === 'running' && s.progress){
+    return `<span class="st st-running">${esc(s.progress.phase)} ${s.progress.percent}%</span>`;
+  }
+  const title = s.error ? ` title="${esc(s.error)}"` : '';
+  return `<span class="st st-${esc(s.status)}"${title}>${esc(s.status)}</span>`;
+}
+
+async function loadHistory(){
+  clearTimeout(historyTimer);
+  let scans = [];
+  try{ scans = (await (await fetch('/api/scans')).json()).scans || []; }
+  catch(err){ return; }
+
+  $('history').style.display = scans.length ? 'block' : 'none';
+  $('history-count').textContent = `${scans.length} saved`;
+  $('history-rows').innerHTML = scans.map(s=>{
+    const openable = s.status === 'done' || s.status === 'running';
+    return `<tr class="${openable ? 'row' : 'off'}" data-id="${esc(s.id)}" data-status="${esc(s.status)}">
+      <td class="num">${when(s.created)}</td>
+      <td class="tgt" title="${esc(s.target)}">${esc(s.target)}</td>
+      <td>${esc(s.model || '')}</td>
+      <td class="num">${counts(s)}</td>
+      <td>${statusCell(s)}</td>
+      <td class="num">${s.duration != null ? Math.round(s.duration) + 's' : ''}</td>
+      <td>${s.status === 'running' ? '' :
+            `<button class="del" title="Delete this scan" data-del="${esc(s.id)}">✕</button>`}</td>
+    </tr>`;
+  }).join('');
+  markCurrent();
+
+  // Keep progress in the list fresh while something is still running.
+  if (scans.some(s=>s.status === 'running')) historyTimer = setTimeout(loadHistory, 3000);
+}
+
+function markCurrent(){
+  document.querySelectorAll('#history-rows tr').forEach(tr=>
+    tr.classList.toggle('current', tr.dataset.id === jobId));
+}
+
+function attach(id){
+  // Reconnect to a scan that is still running (e.g. after a page refresh).
+  jobId = id; setHash(id);
+  $('results').style.display = 'none';
+  $('progress').style.display = 'block';
+  $('scan-btn').disabled = true;
+  if (poll) clearInterval(poll);
+  poll = setInterval(checkStatus, 700);
+  markCurrent();
+}
+
+async function openScan(id, status){
+  if (status === 'running') return attach(id);
+  if (poll){ clearInterval(poll); poll = null; }
+  setHash(id);
+  await showResult(id);
+  $('results').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+$('history-rows').addEventListener('click', async e=>{
+  const del = e.target.closest('[data-del]');
+  if (del){
+    e.stopPropagation();
+    if (!confirm('Delete this scan from history? This cannot be undone.')) return;
+    await fetch(`/api/scans/${del.dataset.del}`, {method:'DELETE'});
+    if (del.dataset.del === jobId){
+      $('results').style.display = 'none'; jobId = null; setHash(null);
+    }
+    return loadHistory();
+  }
+  const row = e.target.closest('tr.row');
+  if (row) openScan(row.dataset.id, row.dataset.status);
+});
+
+$('clear-history').addEventListener('click', async ()=>{
+  if (!confirm('Delete every saved scan? Running scans are kept. This cannot be undone.')) return;
+  await fetch('/api/scans', {method:'DELETE'});
+  if (!poll){ $('results').style.display = 'none'; jobId = null; setHash(null); }
+  loadHistory();
+});
+
+// Restore the scan named in the URL (#scan=<id>), so a refresh — even
+// mid-scan — lands back where you were.
+(async ()=>{
+  await loadHistory();
+  const m = location.hash.match(/^#scan=([0-9a-f]{12})$/);
+  if (!m) return;
+  const row = document.querySelector(`#history-rows tr[data-id="${m[1]}"]`);
+  if (row && row.classList.contains('row')) openScan(m[1], row.dataset.status);
+  else setHash(null);
+})();
 
 $('dl-pdf').addEventListener('click', ()=>{
   const inc = filter.conf.has('dismissed') ? '1' : '0';

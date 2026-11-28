@@ -98,9 +98,22 @@ You can switch backends per scan from the **Model** dropdown without editing `.e
 | `WEBSCAN_MAX_FINDINGS_PER_FUNCTION` | `5` | Cap on findings kept per function (each one costs a verification call). |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
 | `WEBSCAN_PORT` | `5000` | Server port. |
+| `WEBSCAN_DB` | `webscan_history.db` | SQLite file holding scan history. |
+| `WEBSCAN_HISTORY_LIMIT` | `200` | Scans kept before the oldest are pruned (`0` keeps all). |
 
 **On a free API tier**, leave the defaults. The limiter backs off on its own when it
 sees a 429, so a scan slows down rather than failing.
+
+### Scan history
+
+Every scan is saved to a local SQLite database (`webscan_history.db`) as it starts
+and when it finishes, so results survive a server restart. The **Past scans** panel
+lists them with their severity counts; click one to reopen its findings and
+download its PDF or JSON again. The open scan's id is kept in the URL
+(`#scan=<id>`), so refreshing the page, even mid-scan, brings you back to it.
+A scan cut off by a server restart is shown as *interrupted*. Uploaded source
+files are deleted as soon as a scan ends; the saved result keeps the code
+snippets it needs.
 
 ### Caching
 
@@ -148,6 +161,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/llm_analyzer.py` | Prompting, multi-backend dispatch, retry/backoff |
 | `core/verifier.py` | Second-pass exploitability confirmation |
 | `core/cache.py`, `core/ratelimit.py` | Content-addressed cache, adaptive rate limiter |
+| `core/history.py` | SQLite scan history |
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |

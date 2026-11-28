@@ -1,15 +1,17 @@
 """WEBSCAN — LLM-powered vulnerability scanner (web interface).
 
 Scans are run as background jobs so the browser can poll live progress instead
-of blocking on a multi-minute request. Each job keeps its own state, result and
-generated report; nothing is shared through module globals.
+of blocking on a multi-minute request. Only *running* scans live in memory;
+every scan is recorded in SQLite (core.history) as it starts and finishes, so
+results survive a restart and past scans can be reopened.
 """
+import io
 import json
 import os
+import re
 import shutil
 import sys
 import threading
-import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -19,8 +21,8 @@ from werkzeug.utils import secure_filename
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from core import cache
-from core.llm_analyzer import available_backends
+from core import cache, history
+from core.llm_analyzer import available_backends, resolve_backend
 from core.scanner import Cancelled, ScanOptions, ScanState, scan
 from report.report_generator import generate_scan_report
 
@@ -34,33 +36,36 @@ WORK_DIR.mkdir(exist_ok=True)
 ALLOWED_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".php"}
 ARCHIVE_EXTS = {".zip"}
 
-# Keep finished jobs around so results survive a page refresh, but bound it.
-_MAX_JOBS = 20
+_JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 
-_jobs: dict[str, dict] = {}
-_jobs_lock = threading.Lock()
+# Scans currently running in this process: id -> {"state", "workdir"}.
+_live: dict[str, dict] = {}
+_live_lock = threading.Lock()
 
 
 # ── Job registry ───────────────────────────────────────────────────────────────
 
-def _register(job: dict) -> None:
-    with _jobs_lock:
-        _jobs[job["id"]] = job
-        if len(_jobs) > _MAX_JOBS:
-            oldest = sorted(_jobs.values(), key=lambda j: j["created"])[0]
-            _cleanup(oldest)
-            _jobs.pop(oldest["id"], None)
+def _live_job(job_id: str) -> dict | None:
+    with _live_lock:
+        return _live.get(job_id)
 
 
-def _get(job_id: str) -> dict | None:
-    with _jobs_lock:
-        return _jobs.get(job_id)
-
-
-def _cleanup(job: dict) -> None:
-    workdir = job.get("workdir")
-    if workdir and Path(workdir).is_relative_to(WORK_DIR):
+def _remove_workdir(workdir: str | None) -> None:
+    """Uploaded sources are only needed while scanning — the result keeps the
+    code snippets it shows — so they are deleted as soon as a scan ends."""
+    if workdir and Path(workdir).resolve().is_relative_to(WORK_DIR.resolve()):
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _startup_cleanup() -> None:
+    """Nothing can be running in a fresh process: mark scans cut off by the
+    last shutdown as interrupted and drop their orphaned upload folders."""
+    stale = history.mark_interrupted()
+    if stale:
+        print(f"  {stale} scan(s) from the previous run were interrupted.")
+    for d in WORK_DIR.iterdir():
+        if d.is_dir() and _JOB_ID_RE.match(d.name):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 # ── Upload handling ────────────────────────────────────────────────────────────
@@ -205,109 +210,158 @@ def api_scan():
                 "rejected": rejected,
             }), 400
 
-    state = ScanState()
-    job = {
-        "id": job_id,
-        "created": time.time(),
-        "state": state,
-        "result": None,
-        "error": None,
-        "workdir": str(workdir),
-        "target": label,
-        "rejected": rejected,
-        "options": {
-            "verify": opts.verify,
-            "baselines": opts.baselines,
-            "cache": opts.use_cache,
-            "concurrency": opts.concurrency,
-        },
+    options = {
+        "verify": opts.verify,
+        "baselines": opts.baselines,
+        "cache": opts.use_cache,
+        "concurrency": opts.concurrency,
     }
-    _register(job)
+    backend, model = resolve_backend(opts.backend, opts.model)
+    history.create(job_id, label, backend, model, options, rejected)
+
+    state = ScanState()
+    with _live_lock:
+        _live[job_id] = {"state": state, "workdir": str(workdir)}
 
     def worker():
         try:
-            job["result"] = scan(paths, opts, state)
+            result = scan(paths, opts, state)
+            history.finish(job_id, result)
         except Cancelled:
             state.phase = "cancelled"
-            job["error"] = "Scan cancelled."
+            history.fail(job_id, history.CANCELLED, "Scan cancelled.")
         except Exception as exc:                       # noqa: BLE001
             state.phase = "error"
-            job["error"] = str(exc)
+            history.fail(job_id, history.ERROR, str(exc))
             app.logger.exception("Scan %s failed", job_id)
+        finally:
+            # The history row is final before the job leaves memory, so a
+            # status poll in between always sees one or the other.
+            with _live_lock:
+                _live.pop(job_id, None)
+            _remove_workdir(str(workdir))
 
     threading.Thread(target=worker, name=f"scan-{job_id}", daemon=True).start()
     return jsonify({"job_id": job_id, "target": label, "rejected": rejected})
 
 
+def _finished(job_id: str):
+    """(history row with result, None) or (None, error response)."""
+    row = history.get(job_id)
+    if row is None:
+        return None, (jsonify({"error": "Unknown scan"}), 404)
+    if row["status"] == history.RUNNING:
+        return None, (jsonify({"error": "Scan still running"}), 409)
+    if row["status"] != history.DONE or row["result"] is None:
+        return None, (jsonify({"error": row["error"] or f"Scan {row['status']}"}), 410)
+    return row, None
+
+
 @app.route("/api/scan/<job_id>/status")
 def api_status(job_id: str):
-    job = _get(job_id)
-    if not job:
+    live = _live_job(job_id)
+    if live:
+        payload = live["state"].snapshot()
+        payload.update(error=None, ready=False)
+        return jsonify(payload)
+    row = history.get(job_id)
+    if row is None:
         return jsonify({"error": "Unknown scan"}), 404
-    payload = job["state"].snapshot()
-    payload["error"] = job["error"]
-    payload["ready"] = job["result"] is not None
-    return jsonify(payload)
+    done = row["status"] == history.DONE
+    return jsonify({
+        "phase": row["status"], "done": 0, "total": 0, "current": "",
+        "elapsed": row["duration"] or 0, "percent": 100.0 if done else 0.0,
+        "ready": done,
+        "error": None if done else (row["error"] or f"Scan {row['status']}"),
+    })
 
 
 @app.route("/api/scan/<job_id>/result")
 def api_result(job_id: str):
-    job = _get(job_id)
-    if not job:
-        return jsonify({"error": "Unknown scan"}), 404
-    if job["error"]:
-        return jsonify({"error": job["error"]}), 500
-    if job["result"] is None:
-        return jsonify({"error": "Scan still running"}), 409
+    row, err = _finished(job_id)
+    if err:
+        return err
     return jsonify({
-        "target": job["target"],
-        "options": job["options"],
-        "rejected": job["rejected"],
-        **job["result"],
+        "id": row["id"],
+        "target": row["target"],
+        "options": row["options"],
+        "rejected": row["rejected"],
+        **row["result"],
     })
 
 
 @app.route("/api/scan/<job_id>/cancel", methods=["POST"])
 def api_cancel(job_id: str):
-    job = _get(job_id)
-    if not job:
-        return jsonify({"error": "Unknown scan"}), 404
-    job["state"].cancelled.set()
+    live = _live_job(job_id)
+    if not live:
+        return jsonify({"error": "Scan is not running"}), 404
+    live["state"].cancelled.set()
     return jsonify({"cancelled": True})
 
 
 @app.route("/api/scan/<job_id>/report.pdf")
 def api_report(job_id: str):
-    job = _get(job_id)
-    if not job or job["result"] is None:
-        return jsonify({"error": "No report available"}), 404
+    row, err = _finished(job_id)
+    if err:
+        return err
     include_dismissed = request.args.get("dismissed") == "1"
-    out = Path(job["workdir"]) / "webscan_report.pdf"
+    buf = io.BytesIO()
     try:
-        generate_scan_report(job["result"], str(out), target=job["target"],
+        generate_scan_report(row["result"], buf, target=row["target"] or "",
                              include_dismissed=include_dismissed)
     except Exception as exc:                           # noqa: BLE001
         app.logger.exception("Report generation failed")
         return jsonify({"error": f"Report generation failed: {exc}"}), 500
-    return send_file(out, as_attachment=True,
-                     download_name="webscan_report.pdf",
+    buf.seek(0)
+    return send_file(buf, as_attachment=True,
+                     download_name=f"webscan_report_{job_id}.pdf",
                      mimetype="application/pdf")
 
 
 @app.route("/api/scan/<job_id>/result.json")
 def api_result_download(job_id: str):
-    job = _get(job_id)
-    if not job or job["result"] is None:
-        return jsonify({"error": "No result available"}), 404
-    out = Path(job["workdir"]) / "webscan_result.json"
-    payload = {"target": job["target"], **job["result"]}
-    out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    return send_file(out, as_attachment=True,
-                     download_name="webscan_result.json",
+    row, err = _finished(job_id)
+    if err:
+        return err
+    payload = {"target": row["target"], **row["result"]}
+    buf = io.BytesIO(json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
+    return send_file(buf, as_attachment=True,
+                     download_name=f"webscan_result_{job_id}.json",
                      mimetype="application/json")
 
 
+# ── History ────────────────────────────────────────────────────────────────────
+
+@app.route("/api/scans")
+def api_scans():
+    try:
+        limit = max(1, min(500, int(request.args.get("limit", 50))))
+    except ValueError:
+        limit = 50
+    scans = history.list_scans(limit)
+    for s in scans:
+        live = _live_job(s["id"])
+        if live:
+            s["progress"] = live["state"].snapshot()
+    return jsonify({"scans": scans})
+
+
+@app.route("/api/scans/<job_id>", methods=["DELETE"])
+def api_scan_delete(job_id: str):
+    if _live_job(job_id):
+        return jsonify({"error": "Cancel the scan before deleting it"}), 409
+    if not history.delete(job_id):
+        return jsonify({"error": "Unknown scan"}), 404
+    return jsonify({"deleted": job_id})
+
+
+@app.route("/api/scans", methods=["DELETE"])
+def api_scans_clear():
+    return jsonify({"cleared": history.clear()})
+
+
 if __name__ == "__main__":
+    _startup_cleanup()
     port = int(os.getenv("WEBSCAN_PORT", "5000"))
     print(f"\n  WEBSCAN → http://127.0.0.1:{port}\n")
     app.run(host=os.getenv("WEBSCAN_HOST", "127.0.0.1"),

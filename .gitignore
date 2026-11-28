@@ -18,3 +18,6 @@ webscan_result.json
 .claude/
 .vscode/
 .idea/
+
+# Scan history (SQLite + WAL side files)
+webscan_history.db*
