@@ -1,6 +1,23 @@
 import ast
+import re
 import textwrap
 from pathlib import Path
+
+# Flask/FastAPI/Starlette route registration: @app.route(...), @router.get(...),
+# @blueprint.post(...), @app.websocket(...), etc. Decorators are always calls in
+# these frameworks, so matching "<dot><verb>(" catches both without needing to
+# know the receiver's variable name.
+_ROUTE_DECORATOR_RE = re.compile(
+    r"\.(?:route|get|post|put|delete|patch|websocket|api_route)\s*\("
+)
+
+
+def _is_route_handler(node, source: str) -> bool:
+    for dec in node.decorator_list:
+        dec_src = ast.get_source_segment(source, dec) or ""
+        if _ROUTE_DECORATOR_RE.search(dec_src):
+            return True
+    return False
 
 
 def extract_chunks(filepath: str) -> list[dict]:
@@ -25,15 +42,18 @@ def extract_chunks(filepath: str) -> list[dict]:
                 return
             code = "\n".join(lines[start - 1 : end])
             code = textwrap.dedent(code)
-            chunks.append(
-                {
-                    "name": node.name,
-                    "start_line": start,
-                    "end_line": end,
-                    "code": code,
-                    "file": filepath,
-                }
-            )
+            is_route = _is_route_handler(node, source)
+            chunk = {
+                "name": node.name,
+                "start_line": start,
+                "end_line": end,
+                "code": code,
+                "file": filepath,
+                "is_route": is_route,
+            }
+            if is_route:
+                chunk["entry_kind"] = "route"
+            chunks.append(chunk)
 
     Visitor().visit(tree)
     return chunks

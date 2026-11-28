@@ -8,6 +8,17 @@ _FUNC_PATTERN = re.compile(
     re.MULTILINE,
 )
 
+# PHP has no routing layer to hook a decorator/registration off of, so a
+# function that reads a superglobal directly is the entry-point signal: its
+# data came straight from the request. $_SERVER is restricted to the request-
+# derived keys (headers, URI, query string) since most other $_SERVER entries
+# (DOCUMENT_ROOT, SCRIPT_FILENAME, ...) are not attacker-controlled.
+_SUPERGLOBAL_RE = re.compile(
+    r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)\b"
+    r"|\$_SERVER\s*\[\s*['\"]HTTP_"
+    r"|\$_SERVER\s*\[\s*['\"](?:REQUEST_URI|QUERY_STRING|PATH_INFO)['\"]"
+)
+
 
 def extract_chunks(filepath: str) -> list[dict]:
     source = Path(filepath).read_text(encoding="utf-8")
@@ -40,14 +51,17 @@ def extract_chunks(filepath: str) -> list[dict]:
             continue
 
         code = "\n".join(lines[start_line - 1 : end_line])
-        chunks.append(
-            {
-                "name": name,
-                "start_line": start_line,
-                "end_line": end_line,
-                "code": code,
-                "file": filepath,
-            }
-        )
+        is_route = bool(_SUPERGLOBAL_RE.search(code))
+        chunk = {
+            "name": name,
+            "start_line": start_line,
+            "end_line": end_line,
+            "code": code,
+            "file": filepath,
+            "is_route": is_route,
+        }
+        if is_route:
+            chunk["entry_kind"] = "superglobal"
+        chunks.append(chunk)
 
     return chunks

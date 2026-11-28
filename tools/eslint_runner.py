@@ -23,19 +23,67 @@ _RULE_MAP = {
     "no-eval": "Code Injection (eval)",
 }
 
-_NVM_BIN = os.path.expanduser("~/.nvm/versions/node/v22.21.0/bin")
-_PLUGIN_PATH = os.path.expanduser(
-    "~/.nvm/versions/node/v22.21.0/lib/node_modules/eslint-plugin-security/index.js"
-)
+def _nvm_bin_dirs() -> list[str]:
+    """Every installed nvm Node version's bin directory, newest first."""
+    root = Path(os.path.expanduser("~/.nvm/versions/node"))
+    if not root.is_dir():
+        return []
+    try:
+        versions = sorted((d for d in root.iterdir() if d.is_dir()), reverse=True)
+    except OSError:
+        return []
+    return [str(d / "bin") for d in versions]
+
+
+def _node_bin_dirs() -> list[str]:
+    """Candidate directories that may hold the eslint binary."""
+    dirs = _nvm_bin_dirs()
+    dirs += ["/usr/local/bin", "/usr/bin", os.path.expanduser("~/.npm-global/bin")]
+    return [d for d in dirs if Path(d).is_dir()]
+
+
+_NVM_BIN = os.pathsep.join(_node_bin_dirs())
 
 
 def _find_eslint() -> str | None:
     candidate = shutil.which("eslint")
     if candidate:
         return candidate
-    nvm_eslint = os.path.join(_NVM_BIN, "eslint")
-    if Path(nvm_eslint).exists():
-        return nvm_eslint
+    for bin_dir in _node_bin_dirs():
+        candidate = Path(bin_dir) / "eslint"
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def _global_node_modules() -> list[str]:
+    """Global node_modules roots, discovered rather than hardcoded."""
+    roots: list[str] = []
+    npm = shutil.which("npm")
+    if npm:
+        try:
+            proc = subprocess.run([npm, "root", "-g"], capture_output=True,
+                                  text=True, timeout=15)
+            out = proc.stdout.strip()
+            if out:
+                roots.append(out)
+        except Exception:
+            pass
+    for bin_dir in _node_bin_dirs():
+        roots.append(str(Path(bin_dir).parent / "lib" / "node_modules"))
+    roots += ["/usr/local/lib/node_modules", "/usr/lib/node_modules",
+              os.path.expanduser("~/.npm-global/lib/node_modules")]
+    # Also accept a local install in the project itself.
+    roots.append(str(Path(__file__).resolve().parent.parent / "node_modules"))
+    seen: set[str] = set()
+    return [r for r in roots if r and not (r in seen or seen.add(r))]
+
+
+def _find_plugin() -> str | None:
+    for root in _global_node_modules():
+        entry = Path(root) / "eslint-plugin-security" / "index.js"
+        if entry.exists():
+            return str(entry)
     return None
 
 
@@ -74,7 +122,8 @@ def run(filepath: str) -> list[dict]:
     if eslint_bin is None:
         return [{"error": "eslint not installed"}]
 
-    if not Path(_PLUGIN_PATH).exists():
+    plugin_path = _find_plugin()
+    if plugin_path is None:
         return [{"error": "eslint-plugin-security not installed (npm install -g eslint-plugin-security)"}]
 
     abs_filepath = str(Path(filepath).resolve())
@@ -82,10 +131,11 @@ def run(filepath: str) -> list[dict]:
 
     with tempfile.TemporaryDirectory() as tmpdir:
         cfg_path = Path(tmpdir) / "eslint.config.mjs"
-        cfg_path.write_text(_make_config(_PLUGIN_PATH))
+        cfg_path.write_text(_make_config(plugin_path))
 
         env = os.environ.copy()
-        env["PATH"] = _NVM_BIN + ":" + env.get("PATH", "")
+        if _NVM_BIN:
+            env["PATH"] = _NVM_BIN + os.pathsep + env.get("PATH", "")
 
         try:
             proc = subprocess.run(

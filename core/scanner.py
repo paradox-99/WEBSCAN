@@ -1,0 +1,468 @@
+"""Scan orchestration: chunk, analyse concurrently, corroborate, verify.
+
+This is the engine the web app drives. It differs from the sequential path in
+core.llm_analyzer in three ways that matter for day-to-day use:
+
+  * function analyses run in a thread pool paced by a shared RateLimiter,
+    instead of sleeping a fixed 5s between every call;
+  * identical functions are served from a content-addressed cache, so
+    re-scanning a project after editing a few files is nearly free;
+  * every flagged function goes through a second exploitability pass and is
+    corroborated against the language's rule-based scanner, producing a
+    confidence level rather than a flat list.
+"""
+import hashlib
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from core import cache, verifier
+from core.llm_analyzer import (
+    EXT_MAP,
+    analyze_chunk,
+    collect_source_files,
+    get_chunker,
+    resolve_backend,
+)
+from core.ratelimit import RateLimiter
+from core.verifier import CONFIRMED, DISMISSED, LIKELY, UNCERTAIN
+
+_SEVERITY_ORDER = {"High": 0, "Medium": 1, "Low": 2, "None": 3, "Error": 4}
+
+_BASELINE_FOR = {"python": "Bandit", "javascript": "ESLint", "php": "PHPCS"}
+
+
+@dataclass
+class ScanOptions:
+    verify: bool = True
+    baselines: bool = True
+    # Defaults sized for a free API tier. The limiter widens on its own after a
+    # 429, so raising these on a paid key is safe.
+    concurrency: int = int(os.getenv("WEBSCAN_CONCURRENCY", "6"))
+    rpm: int = int(os.getenv("WEBSCAN_RPM", "30"))
+    backend: str | None = None
+    model: str | None = None
+    use_cache: bool = True
+    include_dismissed: bool = True
+
+
+@dataclass
+class ScanState:
+    """Mutable progress state the web layer polls."""
+    phase: str = "queued"
+    done: int = 0
+    total: int = 0
+    current: str = ""
+    started: float = field(default_factory=time.time)
+    cancelled: threading.Event = field(default_factory=threading.Event)
+
+    def snapshot(self) -> dict:
+        return {
+            "phase": self.phase,
+            "done": self.done,
+            "total": self.total,
+            "current": self.current,
+            "elapsed": round(time.time() - self.started, 1),
+            "percent": round(100 * self.done / self.total, 1) if self.total else 0.0,
+        }
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _finding_id(file: str, fn: str, start: int, vuln: str) -> str:
+    raw = f"{file}:{fn}:{start}:{vuln}"
+    return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _norm_baseline(raw: dict, tool: str, filepath: str) -> dict | None:
+    """Normalise a Bandit/ESLint/PHPCS finding into one shape."""
+    if raw.get("error"):
+        return None
+    line = raw.get("line_number") or raw.get("line")
+    label = (raw.get("vuln_type") or raw.get("test_name")
+             or raw.get("rule_id") or raw.get("code") or "Finding")
+    sev = str(raw.get("severity", "MEDIUM")).upper()
+    sev = {"HIGH": "High", "ERROR": "High", "MEDIUM": "Medium",
+           "WARNING": "Medium", "LOW": "Low"}.get(sev, "Medium")
+    return {
+        "tool": tool,
+        "line": line,
+        "label": label,
+        "severity": sev,
+        "message": raw.get("message") or raw.get("code") or "",
+        "rule": raw.get("test_id") or raw.get("rule_id") or raw.get("code") or "",
+        "file": filepath,
+    }
+
+
+def _run_baseline(filepath: str, language: str) -> tuple[list[dict], str | None]:
+    """Returns (normalised findings, error message if the tool is unavailable)."""
+    from tools import bandit_runner, eslint_runner, phpcs_runner
+
+    runner = {"python": bandit_runner, "javascript": eslint_runner,
+              "php": phpcs_runner}.get(language)
+    if runner is None:
+        return [], None
+
+    tool = _BASELINE_FOR[language]
+    try:
+        raw = runner.run(filepath)
+    except Exception as exc:
+        return [], f"{tool}: {exc}"
+
+    if raw and isinstance(raw[0], dict) and raw[0].get("error"):
+        return [], f"{tool}: {raw[0]['error']}"
+
+    out = [n for n in (_norm_baseline(r, tool, filepath) for r in raw) if n]
+    return out, None
+
+
+def _relpath(path: str, roots: list[Path]) -> str:
+    p = Path(path).resolve()
+    for root in roots:
+        try:
+            return str(p.relative_to(root))
+        except ValueError:
+            continue
+    return p.name
+
+
+def scan(paths: list[str], opts: ScanOptions | None = None,
+         state: ScanState | None = None) -> dict:
+    """Scan files and/or directories. Returns a full result document."""
+    opts = opts or ScanOptions()
+    state = state or ScanState()
+    backend, model = resolve_backend(opts.backend, opts.model)
+    limiter = RateLimiter(opts.rpm)
+    started = time.time()
+
+    def check_cancel():
+        if state.cancelled.is_set():
+            raise Cancelled()
+
+    # ── 1. Collect files ──────────────────────────────────────────────────────
+    state.phase = "collecting"
+    roots: list[Path] = []
+    source_files: list[Path] = []
+    skipped_total = 0
+    for raw_path in paths:
+        p = Path(raw_path).resolve()
+        roots.append(p if p.is_dir() else p.parent)
+        files, skipped = collect_source_files(str(p))
+        source_files.extend(files)
+        skipped_total += skipped
+    # De-duplicate while keeping order.
+    seen: set[str] = set()
+    source_files = [f for f in source_files
+                    if not (str(f) in seen or seen.add(str(f)))]
+
+    if not source_files:
+        return _empty_result(backend, model, skipped_total, started,
+                             "No supported source files found (.py, .js, .jsx, .php).")
+
+    # ── 2. Chunk (local, fast) ────────────────────────────────────────────────
+    state.phase = "chunking"
+    state.total = len(source_files)
+    chunks: list[dict] = []
+    file_langs: dict[str, str] = {}
+    parse_errors: list[str] = []
+
+    for i, path in enumerate(source_files):
+        check_cancel()
+        language = EXT_MAP[path.suffix.lower()]
+        file_langs[str(path)] = language
+        state.current = _relpath(str(path), roots)
+        state.done = i + 1
+        try:
+            extract = get_chunker(language)
+            for c in extract(str(path)):
+                c["language"] = language
+                chunks.append(c)
+        except Exception as exc:
+            parse_errors.append(f"{_relpath(str(path), roots)}: {exc}")
+
+    # ── 3. Baselines (subprocesses, run alongside) ────────────────────────────
+    baseline_by_file: dict[str, list[dict]] = {}
+    baseline_errors: dict[str, str] = {}
+    if opts.baselines:
+        state.phase = "baselines"
+        state.done, state.total = 0, len(source_files)
+        with ThreadPoolExecutor(max_workers=min(4, opts.concurrency)) as pool:
+            futures = {
+                pool.submit(_run_baseline, str(p), file_langs[str(p)]): p
+                for p in source_files
+            }
+            for fut in as_completed(futures):
+                path = futures[fut]
+                state.done += 1
+                state.current = _relpath(str(path), roots)
+                try:
+                    found, err = fut.result()
+                except Exception as exc:
+                    found, err = [], str(exc)
+                if found:
+                    baseline_by_file[str(path)] = found
+                if err:
+                    baseline_errors.setdefault(_BASELINE_FOR[file_langs[str(path)]], err)
+
+    # ── 4. LLM analysis (concurrent) ──────────────────────────────────────────
+    state.phase = "analyzing"
+    state.done, state.total = 0, len(chunks)
+    findings: list[dict] = []
+    tokens_in = tokens_out = 0
+    cache_hits = 0
+    lock = threading.Lock()
+
+    def analyse_one(chunk: dict):
+        nonlocal tokens_in, tokens_out, cache_hits
+        if state.cancelled.is_set():
+            return None
+        ckey = cache.key_for(chunk["code"], model, "scan")
+        if opts.use_cache:
+            hit = cache.get(ckey)
+            if hit is not None:
+                with lock:
+                    cache_hits += 1
+                return {**hit, "function": chunk["name"],
+                        "start_line": chunk["start_line"],
+                        "end_line": chunk["end_line"], "file": chunk["file"]}
+        finding, in_tok, out_tok = analyze_chunk(
+            chunk, chunk["language"], backend, model, limiter)
+        with lock:
+            tokens_in += in_tok
+            tokens_out += out_tok
+        if opts.use_cache and finding.get("vuln_type") != "API_ERROR":
+            cache.put(ckey, {k: v for k, v in finding.items()
+                             if k not in ("function", "start_line", "end_line", "file")})
+        return finding
+
+    api_errors: list[str] = []
+    with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
+        futures = {pool.submit(analyse_one, c): c for c in chunks}
+        for fut in as_completed(futures):
+            chunk = futures[fut]
+            state.done += 1
+            state.current = f"{_relpath(chunk['file'], roots)} › {chunk['name']}()"
+            try:
+                result = fut.result()
+            except Exception as exc:
+                api_errors.append(f"{chunk['name']}: {exc}")
+                continue
+            if result is None:
+                continue
+            if result.get("vuln_type") == "API_ERROR":
+                msg = (result.get("description") or "API error").lstrip("⚠ ")
+                if msg not in api_errors:
+                    api_errors.append(msg)
+                continue
+            if not result.get("vulnerable"):
+                continue
+            findings.append(_build_finding(result, chunk, roots))
+
+    check_cancel()
+
+    # ── 5. Corroborate with the rule-based scanners ───────────────────────────
+    for f in findings:
+        for b in baseline_by_file.get(f["abs_file"], []):
+            if b["line"] is not None and f["start_line"] <= b["line"] <= f["end_line"]:
+                tag = f"{b['tool']} {b['rule']}".strip()
+                if tag not in f["corroborated_by"]:
+                    f["corroborated_by"].append(tag)
+
+    # ── 6. Verification pass ──────────────────────────────────────────────────
+    if opts.verify and findings:
+        state.phase = "verifying"
+        state.done, state.total = 0, len(findings)
+
+        def verify_one(f: dict):
+            nonlocal tokens_in, tokens_out, cache_hits
+            if state.cancelled.is_set():
+                return
+            vkey = cache.key_for(
+                f["code"] + "\n--\n" + str(f.get("vuln_type")), model, "verify")
+            if opts.use_cache:
+                hit = cache.get(vkey)
+                if hit is not None:
+                    with lock:
+                        cache_hits += 1
+                    verifier.apply_verdict(f, hit, bool(f["corroborated_by"]))
+                    return
+            verdict, in_tok, out_tok = verifier.verify_finding(
+                f, f["code"], f["language"], backend, model, limiter)
+            with lock:
+                tokens_in += in_tok
+                tokens_out += out_tok
+            if opts.use_cache and verdict.get("exploitable") is not None:
+                cache.put(vkey, verdict)
+            verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]))
+
+        with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
+            futures = {pool.submit(verify_one, f): f for f in findings}
+            for fut in as_completed(futures):
+                state.done += 1
+                f = futures[fut]
+                state.current = f"{f['file']} › {f['function']}()"
+                try:
+                    fut.result()
+                except Exception:
+                    f.setdefault("confidence", UNCERTAIN)
+    else:
+        for f in findings:
+            f["confidence"] = CONFIRMED if f["corroborated_by"] else UNCERTAIN
+
+    # ── 7. Baseline-only findings (what the LLM missed) ───────────────────────
+    covered: set[tuple[str, int]] = set()
+    for f in findings:
+        for b in baseline_by_file.get(f["abs_file"], []):
+            if b["line"] is not None and f["start_line"] <= b["line"] <= f["end_line"]:
+                covered.add((f["abs_file"], b["line"]))
+
+    for abs_file, items in baseline_by_file.items():
+        for b in items:
+            if b["line"] is None or (abs_file, b["line"]) in covered:
+                continue
+            rel = _relpath(abs_file, roots)
+            findings.append({
+                "id": _finding_id(rel, "-", b["line"], b["label"]),
+                "source": b["tool"].lower(),
+                "file": rel,
+                "abs_file": abs_file,
+                "language": file_langs.get(abs_file, ""),
+                "function": "",
+                "start_line": b["line"],
+                "end_line": b["line"],
+                "line": b["line"],
+                "severity": b["severity"],
+                "vuln_type": b["label"],
+                "owasp": "",
+                "description": b["message"],
+                "fix": "",
+                "code": _read_snippet(abs_file, b["line"]),
+                "confidence": CONFIRMED,
+                "corroborated_by": [f"{b['tool']} {b['rule']}".strip()],
+                "verification": None,
+                "entry_point": False,
+            })
+
+    findings.sort(key=lambda f: (
+        verifier.confidence_rank(f.get("confidence", UNCERTAIN)),
+        _SEVERITY_ORDER.get(f.get("severity"), 5),
+        f["file"],
+        f.get("start_line") or 0,
+    ))
+
+    state.phase = "done"
+    duration = time.time() - started
+
+    return {
+        "findings": findings,
+        "stats": _stats(findings, chunks, source_files),
+        "meta": {
+            "backend": backend,
+            "model": model,
+            "verified": opts.verify,
+            "baselines": opts.baselines,
+            "files_scanned": len(source_files),
+            "files_skipped": skipped_total,
+            "functions_analysed": len(chunks),
+            "duration_seconds": round(duration, 1),
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "tokens_total": tokens_in + tokens_out,
+            "cache_hits": cache_hits,
+            "concurrency": opts.concurrency,
+            "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+        "problems": {
+            "parse_errors": parse_errors,
+            "api_errors": api_errors[:5],
+            "baseline_errors": baseline_errors,
+        },
+    }
+
+
+def _build_finding(result: dict, chunk: dict, roots: list[Path]) -> dict:
+    rel = _relpath(chunk["file"], roots)
+    severity = result.get("severity") or "Medium"
+    if severity not in ("High", "Medium", "Low"):
+        severity = "Medium"
+    line = result.get("line_number")
+    if not isinstance(line, int) or not (chunk["start_line"] <= line <= chunk["end_line"]):
+        line = chunk["start_line"]
+    return {
+        "id": _finding_id(rel, chunk["name"], chunk["start_line"],
+                          str(result.get("vuln_type"))),
+        "source": "webscan",
+        "file": rel,
+        "abs_file": str(Path(chunk["file"]).resolve()),
+        "language": chunk["language"],
+        "function": chunk["name"],
+        "start_line": chunk["start_line"],
+        "end_line": chunk["end_line"],
+        "line": line,
+        "severity": severity,
+        "vuln_type": result.get("vuln_type") or "Unspecified",
+        "owasp": result.get("owasp_category") or "",
+        "description": result.get("description") or "",
+        "fix": result.get("fix") or "",
+        "code": chunk["code"],
+        "confidence": UNCERTAIN,
+        "corroborated_by": [],
+        "verification": None,
+        "entry_point": bool(chunk.get("is_route")),
+    }
+
+
+def _read_snippet(path: str, line: int, context: int = 4) -> str:
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return ""
+    lo = max(0, line - 1 - context)
+    hi = min(len(lines), line + context)
+    return "\n".join(lines[lo:hi])
+
+
+def _stats(findings: list[dict], chunks: list[dict], files: list[Path]) -> dict:
+    actionable = [f for f in findings if f.get("confidence") != DISMISSED]
+    by_sev = {"High": 0, "Medium": 0, "Low": 0}
+    for f in actionable:
+        if f.get("severity") in by_sev:
+            by_sev[f["severity"]] += 1
+    by_conf = {CONFIRMED: 0, LIKELY: 0, UNCERTAIN: 0, DISMISSED: 0}
+    for f in findings:
+        by_conf[f.get("confidence", UNCERTAIN)] = by_conf.get(
+            f.get("confidence", UNCERTAIN), 0) + 1
+    return {
+        "total": len(findings),
+        "actionable": len(actionable),
+        "dismissed": by_conf.get(DISMISSED, 0),
+        "by_severity": by_sev,
+        "by_confidence": by_conf,
+        "files": len(files),
+        "functions": len(chunks),
+    }
+
+
+def _empty_result(backend: str, model: str, skipped: int, started: float,
+                  message: str) -> dict:
+    return {
+        "findings": [],
+        "stats": {"total": 0, "actionable": 0, "dismissed": 0,
+                  "by_severity": {"High": 0, "Medium": 0, "Low": 0},
+                  "by_confidence": {}, "files": 0, "functions": 0},
+        "meta": {
+            "backend": backend, "model": model, "files_scanned": 0,
+            "files_skipped": skipped, "functions_analysed": 0,
+            "duration_seconds": round(time.time() - started, 1),
+            "tokens_in": 0, "tokens_out": 0, "tokens_total": 0,
+            "cache_hits": 0, "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+        "problems": {"parse_errors": [], "api_errors": [message],
+                     "baseline_errors": {}},
+    }

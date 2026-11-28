@@ -1,5 +1,7 @@
 flask
 google-genai
+groq
+openai
 python-dotenv
 reportlab
 esprima

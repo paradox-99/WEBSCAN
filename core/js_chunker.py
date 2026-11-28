@@ -21,6 +21,34 @@ def _is_route_handler(params: list) -> bool:
     return any(n in ("req", "res", "request", "response", "next") for n in names)
 
 
+# Catches handlers registered by reference — `router.get('/x', someHandler)` —
+# where someHandler's own signature may not literally say req/res (e.g. it's
+# destructured, or wrapped). Restricted to app/router/route/api/server-ish
+# receivers so an unrelated `someMap.get(x)` call doesn't get mistaken for a
+# route registration.
+_REGISTER_PATTERN = re.compile(
+    r"\b(?:app|router|route|api|server)\w*\s*\."
+    r"(?:get|post|put|delete|patch|all|use|ws)\s*\(\s*"
+    r"(?:['\"][^'\"]*['\"]\s*,\s*)?([\w$.,\s]+?)\)"
+)
+
+
+def _mark_registered_handlers(source: str, chunks: list[dict]) -> None:
+    names = {c["name"] for c in chunks if c["name"] != "<anonymous>"}
+    if not names:
+        return
+    by_name: dict[str, list[dict]] = {}
+    for c in chunks:
+        by_name.setdefault(c["name"], []).append(c)
+    for match in _REGISTER_PATTERN.finditer(source):
+        for ident in re.split(r"[,\s]+", match.group(1)):
+            ident = ident.strip()
+            if ident in names:
+                for c in by_name[ident]:
+                    c["is_route"] = True
+                    c.setdefault("entry_kind", "route")
+
+
 def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict]):
     if node is None:
         return
@@ -41,16 +69,18 @@ def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict]):
                         if p.get("type") == "Identifier":
                             param_names.append({"name": p.get("name", "")})
                     name = (node.get("id") or {}).get("name") or "<anonymous>"
-                    chunks.append(
-                        {
-                            "name": name,
-                            "start_line": start,
-                            "end_line": end,
-                            "code": _code_slice(lines, start, end),
-                            "file": filepath,
-                            "is_route": _is_route_handler(param_names),
-                        }
-                    )
+                    is_route = _is_route_handler(param_names)
+                    chunk = {
+                        "name": name,
+                        "start_line": start,
+                        "end_line": end,
+                        "code": _code_slice(lines, start, end),
+                        "file": filepath,
+                        "is_route": is_route,
+                    }
+                    if is_route:
+                        chunk["entry_kind"] = "route"
+                    chunks.append(chunk)
         for v in node.values():
             if isinstance(v, (dict, list)):
                 _walk_esprima(v, lines, filepath, chunks)
@@ -76,9 +106,11 @@ def _chunk_with_regex(source: str, filepath: str) -> list[dict]:
     """Fallback: regex-based function extractor."""
     lines = source.splitlines()
     chunks: list[dict] = []
+    # Second alternative also accepts a wrapper call before the handler so
+    # `const x = asyncHandler(async (req, res) => { ... })` is captured.
     func_pattern = re.compile(
         r"(?:(?:async\s+)?function\s+(\w+)\s*\(|"
-        r"(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?\()"
+        r"(?:const|let|var)\s+(\w+)\s*=\s*(?:[\w.]+\()?\s*(?:async\s+)?\()"
     )
     for i, line in enumerate(lines):
         m = func_pattern.search(line)
@@ -96,21 +128,51 @@ def _chunk_with_regex(source: str, filepath: str) -> list[dict]:
                 code = "\n".join(lines[start - 1 : end])
                 params_text = line
                 is_route = any(p in params_text for p in ("req,", "res,", "req)", "res)"))
-                chunks.append(
-                    {
-                        "name": name,
-                        "start_line": start,
-                        "end_line": end,
-                        "code": code,
-                        "file": filepath,
-                        "is_route": is_route,
-                    }
-                )
+                chunk = {
+                    "name": name,
+                    "start_line": start,
+                    "end_line": end,
+                    "code": code,
+                    "file": filepath,
+                    "is_route": is_route,
+                }
+                if is_route:
+                    chunk["entry_kind"] = "route"
+                chunks.append(chunk)
     return chunks
+
+
+_MODULE_CHUNK_MAX_LINES = 300
+
+
+def _module_chunk(source: str, filepath: str) -> dict:
+    """Whole-file chunk for files with no extractable functions (e.g. config
+    modules), so top-level / config-level vulnerabilities are still analyzed.
+    Capped to bound token usage on large files."""
+    lines = source.splitlines()
+    end = min(len(lines), _MODULE_CHUNK_MAX_LINES)
+    return {
+        "name": "<module>",
+        "start_line": 1,
+        "end_line": max(end, 1),
+        "code": "\n".join(lines[:end]),
+        "file": filepath,
+        "is_route": False,
+    }
 
 
 def extract_chunks(filepath: str) -> list[dict]:
     source = Path(filepath).read_text(encoding="utf-8")
+
+    chunks: list[dict] = []
     if _ESPRIMA:
-        return _chunk_with_esprima(source, filepath)
-    return _chunk_with_regex(source, filepath)
+        chunks = _chunk_with_esprima(source, filepath)
+    # esprima absent, failed to parse (e.g. optional chaining), or found nothing
+    if not chunks:
+        chunks = _chunk_with_regex(source, filepath)
+    # genuinely function-less file (config, constants) -> analyze the module
+    if not chunks and source.strip():
+        chunks = [_module_chunk(source, filepath)]
+    else:
+        _mark_registered_handlers(source, chunks)
+    return chunks
