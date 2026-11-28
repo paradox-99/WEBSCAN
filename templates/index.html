@@ -163,6 +163,23 @@
   #results{display:none}
   .exports{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
 
+  /* ── Compare ── */
+  .cmpbar{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:14px;
+          padding-top:14px;border-top:1px solid var(--line);font-size:.83rem}
+  .cmpbar select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+                 font-size:.8rem;max-width:480px}
+  .cmpbar .btn{padding:6px 14px;font-size:.8rem}
+  #cmp-summary{display:none;margin-top:12px;font-size:.85rem}
+  .cmpstats{display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;margin-top:4px}
+  .cmpstats b{font-size:1.25rem;margin-right:3px;font-variant-numeric:tabular-nums}
+  .cmpstats .new b{color:var(--high)} .cmpstats .fixed b{color:var(--ok)}
+  .cmpstats .same b{color:var(--muted)}
+  .b-new{background:var(--high)}
+  .b-fixed{background:var(--ok)}
+  .b-changed{background:#fff;color:var(--acc);border:1px solid var(--acc)}
+  .f.diff-fixed{border-left-color:var(--ok)}
+  .f.diff-fixed .f-name{text-decoration:line-through;text-decoration-color:#9fb0a6}
+
   /* ── History ── */
   #history{display:none}
   #history h2 .btn{margin-left:auto;padding:4px 12px;font-size:.76rem;font-weight:500}
@@ -290,10 +307,18 @@
       <button class="btn btn-ghost" id="dl-json">Download JSON</button>
       <button class="btn btn-primary" id="new-scan">New scan</button>
     </div>
+    <div class="cmpbar" id="cmpbar">
+      <span>Compare with</span>
+      <select id="cmp-select"></select>
+      <button class="btn btn-ghost" id="cmp-btn" type="button">Compare</button>
+      <button class="btn btn-ghost" id="cmp-exit" type="button" style="display:none">Exit comparison</button>
+    </div>
+    <div id="cmp-summary"></div>
   </div>
 
   <div class="card">
     <h2>Findings</h2>
+    <div class="filters" id="diff-filters"></div>
     <div class="filters" id="sev-filters"></div>
     <div class="filters" id="conf-filters"></div>
     <div class="filters">
@@ -314,11 +339,18 @@ let picked = [];        // File objects
 let jobId = null;
 let poll = null;
 let data = null;
+let cmp = null;         // active comparison: {base, head, items, summary, warnings}
+let historyScans = [];  // last history listing, for the compare picker
 const filter = {
   sev: new Set(['High','Medium','Low']),
   conf: new Set(['confirmed','likely','uncertain']),
+  diff: new Set(['new','fixed','unchanged']),
   q: ''
 };
+const DIFF_LABEL = {new:'New', fixed:'Fixed', unchanged:'Unchanged'};
+
+// The findings currently on screen: a comparison's items, or the scan's own.
+function items(){ return cmp ? cmp.items : data.findings; }
 
 const CONF_LABEL = {confirmed:'Confirmed', likely:'Likely', uncertain:'Needs review',
                     dismissed:'Dismissed'};
@@ -471,9 +503,11 @@ async function showResult(id){
   if (!r.ok){ return fail(body.error || 'Scan failed'); }
   jobId = id;
   data = body;
+  cmp = null;
   $('result-target').textContent = body.target || '';
   render();
   markCurrent();
+  fillComparePicker();
 }
 
 function fail(msg){
@@ -503,9 +537,10 @@ $('new-scan').addEventListener('click', ()=>{
 // ── History ───────────────────────────────────────────────────────────────────
 let historyTimer = null;
 
-function setHash(id){
+function setHash(id, vs){
   // window.history explicitly: the page also has an element with id="history".
-  window.history.replaceState(null, '', id ? `#scan=${id}` : location.pathname);
+  const hash = id ? `#scan=${id}` + (vs ? `&vs=${vs}` : '') : '';
+  window.history.replaceState(null, '', hash || location.pathname);
 }
 
 function when(ts){
@@ -535,6 +570,8 @@ async function loadHistory(){
   let scans = [];
   try{ scans = (await (await fetch('/api/scans')).json()).scans || []; }
   catch(err){ return; }
+  historyScans = scans;
+  if (data && !cmp) fillComparePicker();
 
   $('history').style.display = scans.length ? 'block' : 'none';
   $('history-count').textContent = `${scans.length} saved`;
@@ -603,15 +640,84 @@ $('clear-history').addEventListener('click', async ()=>{
   loadHistory();
 });
 
-// Restore the scan named in the URL (#scan=<id>), so a refresh — even
-// mid-scan — lands back where you were.
+// ── Compare ───────────────────────────────────────────────────────────────────
+function fillComparePicker(){
+  const sel = $('cmp-select');
+  if (!data) return;
+  const others = historyScans.filter(s=> s.status === 'done' && s.id !== jobId);
+  if (!others.length){
+    sel.innerHTML = '<option value="">no other finished scans yet</option>';
+    $('cmp-btn').disabled = true;
+    return;
+  }
+  // Same target first: that is almost always the comparison you want.
+  const same = others.filter(s=> s.target === data.target);
+  const rest = others.filter(s=> s.target !== data.target);
+  const opt = s=> `<option value="${esc(s.id)}">${esc(when(s.created))} · ${esc(s.target)}
+    · ${s.actionable ?? s.total ?? 0} finding${(s.actionable ?? s.total) === 1 ? '' : 's'}</option>`;
+  sel.innerHTML =
+    (same.length ? `<optgroup label="Same target">${same.map(opt).join('')}</optgroup>` : '') +
+    (rest.length ? `<optgroup label="Other scans">${rest.map(opt).join('')}</optgroup>` : '');
+  // Default to the most recent earlier scan of the same target.
+  const cur = historyScans.find(s=> s.id === jobId);
+  const prev = same.find(s=> !cur || s.created < cur.created) || same[0] || others[0];
+  sel.value = prev.id;
+  $('cmp-btn').disabled = false;
+}
+
+async function runCompare(baseId){
+  const r = await fetch(`/api/compare?head=${jobId}&base=${baseId}`);
+  const body = await r.json();
+  if (!r.ok){ alert(body.error || 'Could not compare these scans.'); return; }
+  // New first, then fixed, then unchanged — most severe first within each.
+  const order = {new:0, fixed:1, unchanged:2}, sev = {High:0, Medium:1, Low:2};
+  body.items.sort((a, b)=> order[a.diff] - order[b.diff] ||
+                           (sev[a.severity] ?? 3) - (sev[b.severity] ?? 3));
+  cmp = body;
+  filter.diff = new Set(['new','fixed','unchanged']);
+  // The URL names the scan on screen plus the one it is compared against.
+  const other = cmp.base.id === jobId ? cmp.head.id : cmp.base.id;
+  setHash(jobId, other);
+  $('cmp-select').value = other;
+  renderCompare();
+}
+
+function renderCompare(){
+  const box = $('cmp-summary');
+  $('cmp-exit').style.display = cmp ? '' : 'none';
+  if (!cmp){ box.style.display = 'none'; renderFilters(); renderList(); return; }
+  const s = cmp.summary, b = cmp.base, h = cmp.head;
+  const warn = (cmp.warnings || []).map(w=>`<div class="note note-warn" style="margin:8px 0 0">${esc(w)}</div>`).join('');
+  box.innerHTML = `
+    <div class="hint">Earlier: ${esc(when(b.created))} · ${esc(b.target)} &nbsp;→&nbsp;
+      Later: ${esc(when(h.created))} · ${esc(h.target)}</div>
+    <div class="cmpstats">
+      <span class="new"><b>${s.new}</b>new${s.new_high ? ` (${s.new_high} high)` : ''}</span>
+      <span class="fixed"><b>${s.fixed}</b>fixed</span>
+      <span class="same"><b>${s.unchanged}</b>unchanged${s.changed ? `, ${s.changed} changed severity or confidence` : ''}</span>
+    </div>${warn}`;
+  box.style.display = 'block';
+  renderFilters(); renderList();
+}
+
+$('cmp-btn').addEventListener('click', ()=>{
+  const v = $('cmp-select').value;
+  if (v) runCompare(v);
+});
+$('cmp-exit').addEventListener('click', ()=>{
+  cmp = null; setHash(jobId); renderCompare();
+});
+
+// Restore the scan (and comparison) named in the URL — #scan=<id>[&vs=<id>] —
+// so a refresh, even mid-scan, lands back where you were.
 (async ()=>{
   await loadHistory();
-  const m = location.hash.match(/^#scan=([0-9a-f]{12})$/);
+  const m = location.hash.match(/^#scan=([0-9a-f]{12})(?:&vs=([0-9a-f]{12}))?$/);
   if (!m) return;
   const row = document.querySelector(`#history-rows tr[data-id="${m[1]}"]`);
-  if (row && row.classList.contains('row')) openScan(m[1], row.dataset.status);
-  else setHash(null);
+  if (!row || !row.classList.contains('row')) return setHash(null);
+  await openScan(m[1], row.dataset.status);
+  if (m[2] && row.dataset.status === 'done') runCompare(m[2]);
 })();
 
 $('dl-pdf').addEventListener('click', ()=>{
@@ -649,6 +755,9 @@ function render(){
   `;
 
   renderProblems();
+  // A freshly shown scan starts outside comparison mode.
+  $('cmp-summary').style.display = cmp ? 'block' : 'none';
+  $('cmp-exit').style.display = cmp ? '' : 'none';
   renderFilters();
   renderList();
 }
@@ -677,10 +786,14 @@ function renderProblems(){
 }
 
 function countBy(key, val){
-  return data.findings.filter(f => (key==='sev' ? f.severity : f.confidence) === val).length;
+  const field = {sev:'severity', conf:'confidence', diff:'diff'}[key];
+  return items().filter(f => f[field] === val).length;
 }
 
 function renderFilters(){
+  $('diff-filters').innerHTML = !cmp ? '' : ['new','fixed','unchanged'].map(d=>
+    `<span class="chip ${filter.diff.has(d)?'on':''}" data-k="diff" data-v="${d}">
+       ${DIFF_LABEL[d]}<span class="c">${countBy('diff',d)}</span></span>`).join('');
   $('sev-filters').innerHTML = ['High','Medium','Low'].map(s=>
     `<span class="chip ${filter.sev.has(s)?'on':''}" data-k="sev" data-v="${s}">
        ${s}<span class="c">${countBy('sev',s)}</span></span>`).join('');
@@ -702,7 +815,8 @@ $('expand-all').addEventListener('click', ()=> document.querySelectorAll('.f').f
 $('collapse-all').addEventListener('click', ()=> document.querySelectorAll('.f').forEach(f=>f.classList.remove('open')));
 
 function visible(){
-  return data.findings.filter(f=>{
+  return items().filter(f=>{
+    if (cmp && !filter.diff.has(f.diff)) return false;
     if (!filter.sev.has(f.severity)) return false;
     if (!filter.conf.has(f.confidence)) return false;
     if (filter.q){
@@ -718,7 +832,7 @@ function renderList(){
   const box = $('finding-list');
 
   if (!list.length){
-    const anyFindings = data.findings.length > 0;
+    const anyFindings = items().length > 0;
     box.innerHTML = `<div class="empty">
       <div class="big">${anyFindings ? 'Nothing matches these filters' : 'No vulnerabilities found'}</div>
       <div>${anyFindings ? 'Try widening the severity or confidence filters above.'
@@ -746,8 +860,29 @@ function card(f){
   const origSev = f.original_severity
     ? `<div class="sec"><h4>Severity adjusted</h4><p>${esc(f.original_severity)} → ${esc(f.severity)} by the verification pass.</p></div>` : '';
 
+  // Comparison: what happened to this finding between the two scans.
+  let diffBadge = '', diffSec = '';
+  if (f.diff === 'new' || f.diff === 'fixed'){
+    diffBadge = `<span class="b b-${f.diff}">${DIFF_LABEL[f.diff]}</span>`;
+  } else if (f.diff === 'unchanged' && f.changes && f.changes.length){
+    diffBadge = `<span class="b b-changed">Changed</span>`;
+  }
+  if (f.diff === 'unchanged' && f.previous && f.changes && f.changes.length){
+    const p = f.previous, bits = [];
+    if (f.changes.includes('severity')) bits.push(`severity ${esc(p.severity)} → ${esc(f.severity)}`);
+    if (f.changes.includes('confidence')) bits.push(
+      `confidence ${esc(CONF_LABEL[p.confidence]||p.confidence)} → ${esc(CONF_LABEL[f.confidence]||f.confidence)}`);
+    diffSec = `<div class="sec"><h4>Since the earlier scan</h4><p>${bits.join('; ')}</p></div>`;
+  }
+  if (f.diff === 'fixed'){
+    diffSec = `<div class="sec"><h4>Since the earlier scan</h4><p>${esc(f.diff_note ||
+      'No longer reported: this was found in the earlier scan but not in this one.')}</p></div>`;
+  } else if (f.diff_note){
+    diffSec = `<div class="sec"><h4>Since the earlier scan</h4><p>${esc(f.diff_note)}</p></div>`;
+  }
+
   return `
-  <div class="f sev-${esc(f.severity)} ${f.confidence==='dismissed'?'dismissed':''}">
+  <div class="f sev-${esc(f.severity)} ${f.confidence==='dismissed'?'dismissed':''} ${f.diff ? 'diff-'+esc(f.diff) : ''}">
     <div class="f-head">
       <span class="caret">▶</span>
       <div class="f-title">
@@ -755,6 +890,7 @@ function card(f){
         <div class="f-loc">${esc(f.file)}:${f.line}${f.function ? ' › '+esc(f.function)+'()' : ''}</div>
       </div>
       <div class="badges">
+        ${diffBadge}
         <span class="b b-${esc(f.severity)}">${esc(f.severity)}</span>
         <span class="b b-${esc(f.confidence)}">${esc(CONF_LABEL[f.confidence] || f.confidence)}</span>
         ${f.entry_point ? '<span class="b b-entry" title="Directly reachable from an HTTP request">Entry point</span>' : ''}
@@ -762,6 +898,7 @@ function card(f){
       </div>
     </div>
     <div class="f-body">
+      ${diffSec}
       ${f.owasp ? `<div class="sec"><span class="owasp">${esc(f.owasp)}</span></div>` : ''}
       ${f.description ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
       ${ver.attack_scenario ? `<div class="sec"><h4>Attack</h4><p>${esc(ver.attack_scenario)}</p></div>` : ''}

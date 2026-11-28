@@ -115,6 +115,21 @@ A scan cut off by a server restart is shown as *interrupted*. Uploaded source
 files are deleted as soon as a scan ends; the saved result keeps the code
 snippets it needs.
 
+### Comparing scans
+
+Open a scan and use **Compare with** (it defaults to the previous scan of the same
+target) to see what changed: findings that are **new**, **fixed**, or **unchanged**,
+plus any whose severity or confidence moved. Findings are matched by file, function
+and vulnerability type rather than line number, so edits elsewhere in a file don't
+make everything look new, and differently-worded names for the same issue
+("SQL Injection" vs "SQLi via string concatenation") still match. A finding the
+verification pass dismissed in the later scan counts as fixed. You get a warning
+when the two scans used different models, since some differences may then come from
+the model rather than the code.
+
+Uploads are named after the folder, zip or file you uploaded, so re-uploading the
+same folder lines up with its earlier scans.
+
 ### Caching
 
 Findings are keyed by a hash of the function source, the model, and the prompt
@@ -162,6 +177,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/verifier.py` | Second-pass exploitability confirmation |
 | `core/cache.py`, `core/ratelimit.py` | Content-addressed cache, adaptive rate limiter |
 | `core/history.py` | SQLite scan history |
+| `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |

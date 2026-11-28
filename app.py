@@ -22,6 +22,7 @@ from werkzeug.utils import secure_filename
 sys.path.insert(0, str(Path(__file__).parent))
 
 from core import cache, history
+from core.compare import compare as compare_scans
 from core.llm_analyzer import available_backends, resolve_backend
 from core.scanner import Cancelled, ScanOptions, ScanState, scan
 from report.report_generator import generate_scan_report
@@ -99,6 +100,10 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
     src_dir.mkdir(parents=True, exist_ok=True)
     rejected: list[str] = []
     saved = 0
+    # What the upload was, for a stable label: a folder name, a zip name, or
+    # loose files. Re-uploading the same folder then gets the same target,
+    # which is what lets scans of it be compared over time.
+    sources: set[str] = set()
 
     for f in files:
         if not f or not f.filename:
@@ -116,6 +121,8 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
             try:
                 count = _safe_extract(tmp_zip, src_dir)
                 saved += count
+                if count:
+                    sources.add(rel.name)
                 if count == 0:
                     rejected.append(f"{rel.name} (no supported source files inside)")
             except zipfile.BadZipFile:
@@ -136,11 +143,15 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
         target.parent.mkdir(parents=True, exist_ok=True)
         f.save(str(target))
         saved += 1
+        sources.add(parts[0] + "/" if len(parts) > 1 else rel.name)
 
     if saved == 0:
         return [], "", rejected
 
-    label = f"{saved} file{'s' if saved != 1 else ''}"
+    if len(sources) == 1:
+        label = f"{sources.pop()} (upload)"
+    else:
+        label = f"{saved} file{'s' if saved != 1 else ''}"
     return [str(src_dir)], label, rejected
 
 
@@ -328,6 +339,44 @@ def api_result_download(job_id: str):
     return send_file(buf, as_attachment=True,
                      download_name=f"webscan_result_{job_id}.json",
                      mimetype="application/json")
+
+
+# ── Comparison ─────────────────────────────────────────────────────────────────
+
+@app.route("/api/compare")
+def api_compare():
+    """Diff two finished scans. `head` is required; `base` defaults to the
+    previous finished scan of the same target."""
+    head_id = request.args.get("head", "")
+    head, err = _finished(head_id)
+    if err:
+        return err
+    base_id = request.args.get("base") or history.previous_of(head_id)
+    if not base_id:
+        return jsonify({"error": "No earlier scan of this target to compare with."}), 404
+    if base_id == head_id:
+        return jsonify({"error": "Pick two different scans."}), 400
+    base, err = _finished(base_id)
+    if err:
+        return err
+    # Keep `base` the older of the two, whichever order they were passed in.
+    if base["created"] > head["created"]:
+        base, head = head, base
+
+    warnings = []
+    if base["model"] != head["model"]:
+        warnings.append(f"Different models ({base['model']} vs {head['model']}): "
+                        "some differences may come from the model, not the code.")
+    if base["options"].get("verify") != head["options"].get("verify"):
+        warnings.append("Verification was on in one scan and off in the other, so "
+                        "confidence levels are not directly comparable.")
+    if base["target"] != head["target"]:
+        warnings.append("These scans have different targets.")
+
+    diff = compare_scans(base["result"], head["result"])
+    brief = lambda r: {k: r[k] for k in ("id", "created", "target", "model")}
+    return jsonify({"base": brief(base), "head": brief(head),
+                    "warnings": warnings, **diff})
 
 
 # ── History ────────────────────────────────────────────────────────────────────

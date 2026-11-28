@@ -8,6 +8,7 @@ decompress every result document.
 """
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -170,6 +171,24 @@ def list_scans(limit: int = 50) -> list[dict]:
         rows = conn.execute(f"SELECT {cols} FROM scans ORDER BY created DESC LIMIT ?",
                             (limit,)).fetchall()
     return [_summary(r) for r in rows]
+
+
+_GENERIC_TARGET = re.compile(r"^\d+ files?$")
+
+
+def previous_of(scan_id: str) -> str | None:
+    """The most recent finished scan of the same target before this one.
+
+    A loose multi-file upload is labelled just "N files", which says nothing
+    about what was scanned, so those are never paired automatically."""
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT p.id, s.target FROM scans s JOIN scans p ON p.target = s.target"
+            " WHERE s.id = ? AND p.status = ? AND p.created < s.created"
+            " ORDER BY p.created DESC LIMIT 1", (scan_id, DONE)).fetchone()
+    if row is None or _GENERIC_TARGET.match(row["target"] or ""):
+        return None
+    return row["id"]
 
 
 def get(scan_id: str) -> dict | None:
