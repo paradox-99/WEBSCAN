@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from core import cache, history, suppress
 from core.compare import compare as compare_scans
+from core.diff import DiffError, changed_lines
 from core.estimate import estimate as estimate_cost
 from core.llm_analyzer import available_backends, resolve_backend
 from core.scanner import Cancelled, ScanOptions, ScanState, scan
@@ -193,7 +194,23 @@ def _options_from_form() -> ScanOptions:
         opts.concurrency = max(1, min(24, int(request.form.get("concurrency", 8))))
     except ValueError:
         pass
+    opts.diff_base = (request.form.get("diff") or "").strip() or None
     return opts
+
+
+def _check_diff(opts: ScanOptions, paths: list[str]):
+    """A diff scan needs a git checkout on this machine; fail the request
+    up front rather than starting a job that can only error."""
+    if not opts.diff_base:
+        return None
+    if not (request.form.get("path") or "").strip():
+        return jsonify({"error": "“Only changed code” works for a path on this machine "
+                                 "(a git checkout), not for uploads."}), 400
+    try:
+        changed_lines(paths, opts.diff_base)
+    except DiffError as exc:
+        return jsonify({"error": f"Can't diff against {opts.diff_base!r}: {exc}"}), 400
+    return None
 
 
 def _stage_request(job_id: str):
@@ -251,16 +268,22 @@ def api_prepare():
         return err
     workdir, paths, label, rejected = staged
     opts = _options_from_form()
+    bad = _check_diff(opts, paths)
+    if bad:
+        _remove_workdir(str(workdir))
+        return bad
     try:
         est = estimate_cost(paths, verify=opts.verify, use_cache=opts.use_cache,
-                            concurrency=opts.concurrency, rpm=opts.rpm)
+                            concurrency=opts.concurrency, rpm=opts.rpm,
+                            diff_base=opts.diff_base)
     except Exception as exc:                           # noqa: BLE001
         _remove_workdir(str(workdir))
         app.logger.exception("Estimate failed")
         return jsonify({"error": f"Could not estimate this scan: {exc}"}), 500
     with _live_lock:
         _prepared[job_id] = {"created": time.time(), "workdir": workdir,
-                             "paths": paths, "label": label, "rejected": rejected}
+                             "paths": paths, "label": label, "rejected": rejected,
+                             "diff": opts.diff_base}
     return jsonify({"prepare_id": job_id, "target": label, "rejected": rejected,
                     "estimate": est})
 
@@ -287,14 +310,21 @@ def api_scan():
         job_id = prepare_id
         workdir, paths = prepared["workdir"], prepared["paths"]
         label, rejected = prepared["label"], prepared["rejected"]
+        # Scan exactly what was estimated.
+        opts.diff_base = prepared["diff"]
     else:
         job_id = uuid.uuid4().hex[:12]
         staged, err = _stage_request(job_id)
         if err:
             return err
         workdir, paths, label, rejected = staged
+        bad = _check_diff(opts, paths)
+        if bad:
+            _remove_workdir(str(workdir))
+            return bad
 
     options = {
+        "diff": opts.diff_base,
         "verify": opts.verify,
         "baselines": opts.baselines,
         "cache": opts.use_cache,
@@ -449,6 +479,13 @@ def api_compare():
                         "confidence levels are not directly comparable.")
     if base["target"] != head["target"]:
         warnings.append("These scans have different targets.")
+    for which, row in (("earlier", base), ("later", head)):
+        scope = (row["result"].get("meta") or {}).get("scope")
+        if scope:
+            warnings.append(
+                f"The {which} scan only covered code changed since "
+                f"{scope.get('base')} ({scope.get('functions_selected', 0)} functions), "
+                "so the comparison is limited to those.")
 
     diff = compare_scans(base["result"], head["result"])
     # Which scan each item came from, so the UI can mark it as a false

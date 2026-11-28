@@ -25,5 +25,6 @@ jobs:
           backend: gemini
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
           fail-on: high               # high | medium | low | none
+          # diff-base: auto           # PRs scan only their changes (default)
           # min-confidence: likely    # hide "needs review" findings
           # rpm: 120                  # raise on a paid key

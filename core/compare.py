@@ -83,6 +83,19 @@ def _align_files(base_files: set[str], head_files: set[str]) -> dict[str, str]:
     return mapping
 
 
+def _same_file(a: str, b: str) -> bool:
+    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
+
+
+def _in_scope(f: dict, scope: dict) -> bool:
+    """Was this finding's code covered by a partial (diff) scan?"""
+    fn = f.get("function") or ""
+    if fn:
+        return any(fn == sfn and _same_file(f.get("file", ""), sfile)
+                   for sfile, sfn in scope.get("functions", []))
+    return any(_same_file(f.get("file", ""), sfile) for sfile in scope.get("files", []))
+
+
 def _active(f: dict) -> bool:
     """Actionable: not dismissed by verification, not marked a false positive."""
     return f.get("confidence") != DISMISSED and not f.get("suppressed")
@@ -101,6 +114,15 @@ def compare(base: dict, head: dict) -> dict:
     the earlier scan counts as new when it comes back."""
     base_f = list(base.get("findings", []))
     head_f = list(head.get("findings", []))
+
+    # A diff scan only looked at changed functions. Everything it didn't
+    # cover would otherwise look "fixed" (or "new"), so both sides are
+    # limited to the code the partial scan(s) actually covered.
+    scopes = [s for s in ((base.get("meta") or {}).get("scope"),
+                          (head.get("meta") or {}).get("scope")) if s]
+    for scope in scopes:
+        base_f = [f for f in base_f if _in_scope(f, scope)]
+        head_f = [f for f in head_f if _in_scope(f, scope)]
 
     file_map = _align_files({f["file"] for f in base_f}, {f["file"] for f in head_f})
 
@@ -175,4 +197,5 @@ def compare(base: dict, head: dict) -> dict:
         "new_high": sum(1 for it in items if it["diff"] == "new" and _active(it)
                         and it.get("severity") == "High"),
     }
+    summary["partial"] = bool(scopes)
     return {"items": items, "summary": summary}

@@ -26,6 +26,12 @@ inputs:
   deepseek-api-key:
     description: DeepSeek API key (needed when backend is deepseek). Pass it from a secret.
     default: ""
+  diff-base:
+    description: >-
+      Scan only code changed since this git ref. "auto" (default) scans just a
+      pull request's changes on pull_request events and everything otherwise;
+      "none" always scans everything; or give a branch, tag or commit.
+    default: auto
   fail-on:
     description: Fail the job if any finding is at least this severe — high, medium, low or none.
     default: high
@@ -117,9 +123,13 @@ runs:
         IN_CONCURRENCY: ${{ inputs.concurrency }}
         IN_RPM: ${{ inputs.rpm }}
         IN_ALLOW_INCOMPLETE: ${{ inputs.allow-incomplete }}
+        IN_DIFF_BASE: ${{ inputs.diff-base }}
+        IN_CATEGORY: ${{ inputs.category }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
         set +e
         echo "sarif-file=$IN_SARIF" >> "$GITHUB_OUTPUT"
+        category="$IN_CATEGORY"
 
         # Pull requests from forks don't receive secrets. Skip with a warning
         # rather than failing every outside contribution.
@@ -142,6 +152,31 @@ runs:
         [ -n "$IN_RPM" ] && args+=(--rpm "$IN_RPM")
         [ "$IN_ALLOW_INCOMPLETE" = "true" ] && args+=(--allow-incomplete)
 
+        # Changed-code-only scans.
+        diff_ref=""
+        case "$IN_DIFF_BASE" in
+          ""|none|false) ;;
+          auto) diff_ref="$PR_BASE_SHA" ;;          # empty outside pull requests
+          *) diff_ref="$IN_DIFF_BASE" ;;
+        esac
+        if [ -n "$diff_ref" ]; then
+          # Default checkouts are shallow: make sure the base commit exists.
+          if ! git rev-parse --verify --quiet "$diff_ref^{commit}" >/dev/null; then
+            if git fetch --no-tags --quiet --depth=1 origin "$diff_ref"; then
+              diff_ref="$(git rev-parse FETCH_HEAD)"
+            else
+              echo "::error title=WEBSCAN::Could not fetch '$diff_ref' to diff against."
+              echo "exit-code=2" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          args+=(--diff "$diff_ref")
+          # A partial scan must not be compared with full ones: unscanned
+          # code would look fixed. It gets its own code scanning category.
+          category="$IN_CATEGORY-changed-code"
+          echo "Scanning only code changed since $diff_ref."
+        fi
+
         read -ra paths <<< "$IN_PATH"
         python "$GITHUB_ACTION_PATH/cli.py" "${args[@]}" -- "${paths[@]}"
         code=$?
@@ -149,6 +184,7 @@ runs:
         # the SARIF first, so 1 without it is an error, not findings.
         if [ "$code" = 1 ] && [ ! -s "$IN_SARIF" ]; then code=2; fi
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "upload-category=$category" >> "$GITHUB_OUTPUT"
         if [ -s "$IN_SARIF" ]; then echo "sarif-written=true" >> "$GITHUB_OUTPUT"; fi
         exit 0
 
@@ -157,7 +193,7 @@ runs:
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ inputs.sarif-file }}
-        category: ${{ inputs.category }}
+        category: ${{ steps.scan.outputs.upload-category }}
 
     # The verdict comes last, so results are uploaded even when the job fails.
     - name: Result

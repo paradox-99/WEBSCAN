@@ -20,6 +20,7 @@ import os
 from core import cache, history
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import available_backends
+from core.diff import changed_lines
 from core.scanner import gather, scan_cache_key
 
 # USD per 1M tokens (input, output), matched by substring of the model name.
@@ -133,9 +134,13 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
 
 
 def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
-             concurrency: int = 6, rpm: int = 30) -> dict:
-    """Estimate for every backend that has an API key configured."""
-    g = gather(paths)
+             concurrency: int = 6, rpm: int = 30, diff_base: str | None = None) -> dict:
+    """Estimate for every backend that has an API key configured.
+
+    With `diff_base`, only functions changed since that git ref are counted,
+    exactly as a `--diff` scan would select them."""
+    changes = changed_lines(paths, diff_base) if diff_base else None
+    g = gather(paths, only=changes["lines"] if changes else None)
     per_backend = [
         _one(b["backend"], b["model"], g["chunks"], verify, use_cache, concurrency, rpm)
         for b in available_backends() if b["configured"]
@@ -146,5 +151,10 @@ def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
         "functions": len(g["chunks"]),
         "parse_errors": g["parse_errors"][:5],
         "verify": verify,
+        "diff": None if not changes else {
+            "base": diff_base,
+            "files_in_scope": g["files_in_scope"],
+            "functions_in_changed_files": g["functions_in_changed_files"],
+        },
         "backends": per_backend,
     }

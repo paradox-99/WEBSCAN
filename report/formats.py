@@ -58,6 +58,18 @@ def at_or_above(findings: list[dict], severity: str) -> list[dict]:
             and f.get("confidence") != "dismissed" and not f.get("suppressed")]
 
 
+def scope_line(meta: dict) -> str:
+    """'Changed code only since main: 7 of 52 functions in 3 changed files'."""
+    s = meta.get("scope")
+    if not s:
+        return ""
+    if not s.get("functions_selected"):
+        return f"Changed code only since {s.get('base')}: no changed functions to scan."
+    return (f"Changed code only since {s.get('base')}: {s['functions_selected']} of "
+            f"{s.get('functions_in_changed_files', 0)} functions in "
+            f"{s.get('files_changed', 0)} changed file{'s' if s.get('files_changed') != 1 else ''}")
+
+
 def actual_cost(meta: dict) -> float | None:
     price = price_for(meta.get("backend", ""), meta.get("model", ""))
     if not price:
@@ -213,6 +225,9 @@ def to_sarif(result: dict, findings: list[dict], repo_root: str | Path = ".") ->
                 "backend": meta.get("backend"),
                 "functionsAnalysed": meta.get("functions_analysed"),
                 "functionsFailed": meta.get("functions_failed", 0),
+                # Present for --diff scans: results cover changed code only.
+                "scope": ({k: v for k, v in meta["scope"].items() if k != "functions"}
+                          if meta.get("scope") else None),
             },
             "results": results,
         }],
@@ -243,6 +258,8 @@ def to_markdown(result: dict, findings: list[dict], fail_on: str = "high",
         f"{meta.get('tokens_total', 0):,} tokens"
         + (f" · {meta.get('cache_hits')} from cache" if meta.get("cache_hits") else ""),
     ]
+    if meta.get("scope"):
+        lines += ["", f"_{scope_line(meta)}._"]
     if meta.get("functions_failed"):
         lines += ["", f"> ⚠️ **{meta['functions_failed']} function(s) could not be analysed** "
                       "— this scan is incomplete."]
@@ -278,6 +295,8 @@ def to_text(result: dict, findings: list[dict], color: bool = False,
         f"{meta.get('tokens_total', 0):,} tokens"
         + (f" (~${cost:.3f})" if cost else "")
         + (f" · {meta.get('cache_hits')} cached" if meta.get("cache_hits") else ""), "dim"))
+    if meta.get("scope"):
+        out.append(c(scope_line(meta), "dim"))
     out.append("")
 
     current = None

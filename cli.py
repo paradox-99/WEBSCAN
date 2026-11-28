@@ -90,6 +90,7 @@ class Progress:
 
 def cmd_scan(args) -> int:
     from core import history, suppress
+    from core.diff import DiffError
     from core.scanner import Cancelled, ScanOptions, ScanState, scan
     from report import formats
 
@@ -101,7 +102,8 @@ def cmd_scan(args) -> int:
     target = args.target or (paths[0] if len(paths) == 1 else ", ".join(paths))
 
     opts = ScanOptions(verify=not args.no_verify, baselines=not args.no_baselines,
-                       use_cache=not args.no_cache, backend=args.backend, model=args.model)
+                       use_cache=not args.no_cache, backend=args.backend, model=args.model,
+                       diff_base=args.diff)
     if args.concurrency:
         opts.concurrency = args.concurrency
     if args.rpm:
@@ -127,6 +129,9 @@ def cmd_scan(args) -> int:
     except Cancelled:
         _err("scan cancelled")
         return 130
+    except DiffError as exc:
+        _err(f"--diff {args.diff}: {exc}")
+        return 2
     finally:
         signal.signal(signal.SIGINT, previous)
 
@@ -181,6 +186,9 @@ def cmd_scan(args) -> int:
         sys.stdout.write("\n")
 
     meta = result.get("meta", {})
+    if meta.get("scope") and not meta.get("functions_analysed"):
+        # Diff scan with nothing changed (or no changed function): clean pass.
+        return 0
     if not meta.get("files_scanned"):
         _err("; ".join(result.get("problems", {}).get("api_errors", []))
              or "no supported source files found")
@@ -197,16 +205,30 @@ def cmd_estimate(args) -> int:
     from core.estimate import estimate
     from core.scanner import ScanOptions
 
+    from core.diff import DiffError
+
     defaults = ScanOptions()
-    est = estimate([str(Path(p).resolve()) for p in args.paths],
-                   verify=not args.no_verify, use_cache=not args.no_cache,
-                   concurrency=args.concurrency or defaults.concurrency,
-                   rpm=args.rpm or defaults.rpm)
+    try:
+        est = estimate([str(Path(p).resolve()) for p in args.paths],
+                       verify=not args.no_verify, use_cache=not args.no_cache,
+                       concurrency=args.concurrency or defaults.concurrency,
+                       rpm=args.rpm or defaults.rpm, diff_base=args.diff)
+    except DiffError as exc:
+        _err(f"--diff {args.diff}: {exc}")
+        return 2
     if args.format == "json":
         print(json.dumps(est, indent=2))
         return 0
-    print(f"{est['functions']} functions in {est['files']} files"
-          + (f" ({est['files_skipped']} skipped)" if est["files_skipped"] else ""))
+    if est.get("diff"):
+        d = est["diff"]
+        print(f"Changed since {d['base']}: {est['functions']} of "
+              f"{d['functions_in_changed_files']} functions in {est['files']} changed files")
+        if not est["functions"]:
+            print("Nothing to scan.")
+            return 0
+    else:
+        print(f"{est['functions']} functions in {est['files']} files"
+              + (f" ({est['files_skipped']} skipped)" if est["files_skipped"] else ""))
     if not est["backends"]:
         _err("no model has an API key configured")
         return 2
@@ -242,6 +264,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     def common(sp):
         sp.add_argument("paths", nargs="+", help="files or directories to scan")
+        sp.add_argument("--diff", metavar="REF",
+                        help="only functions changed since this git branch, tag or "
+                             "commit (merge-base to working tree, uncommitted edits "
+                             "included), e.g. --diff main")
         sp.add_argument("--no-verify", action="store_true",
                         help="skip the second-pass exploitability check")
         sp.add_argument("--no-cache", action="store_true", help="ignore cached results")

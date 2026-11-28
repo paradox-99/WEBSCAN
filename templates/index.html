@@ -260,6 +260,8 @@
   <div class="or">or scan a path on this machine</div>
   <div class="pathrow">
     <input type="text" id="path-input" placeholder="/home/you/projects/my-app" spellcheck="false">
+    <input type="text" id="diff-input" placeholder="only changed since… (e.g. main)" spellcheck="false"
+           style="flex:0 0 230px" title="Git branch, tag or commit: scan only functions changed since then (path scans of a git checkout)">
   </div>
 
   <div class="opts">
@@ -496,7 +498,14 @@ function sourceForm(){
     return null;
   }
   const fd = new FormData();
-  if (path) fd.append('path', path);
+  if (path){
+    fd.append('path', path);
+    const since = $('diff-input').value.trim();
+    if (since) fd.append('diff', since);
+  } else if ($('diff-input').value.trim()){
+    alert('“Only changed since” needs a path on this machine (a git checkout), not uploaded files.');
+    return null;
+  }
   else picked.forEach(f=> fd.append('files', f, f.webkitRelativePath || f.name));
   return fd;
 }
@@ -549,8 +558,13 @@ function renderEstimate(){
   const e = prepared.estimate;
   $('est-target').textContent = prepared.target;
   const cachedAll = e.backends.length && e.backends.every(b=> b.cached === b.functions);
-  $('est-summary').innerHTML = `<b>${e.functions}</b> function${e.functions===1?'':'s'} in
-    <b>${e.files}</b> file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}.
+  const diffNote = e.diff
+    ? `Only code changed since <code>${esc(e.diff.base)}</code>: ` : '';
+  $('est-summary').innerHTML = e.diff && !e.functions
+    ? `${diffNote}nothing has changed in the scanned files — there is nothing to scan.`
+    : `${diffNote}<b>${e.functions}</b> function${e.functions===1?'':'s'}${e.diff
+        ? ` (of ${e.diff.functions_in_changed_files} in the changed files)` : ''} in
+    <b>${e.files}</b> ${e.diff ? 'changed ' : ''}file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}.
     ${cachedAll ? 'Everything is cached — this scan costs nothing.' :
       'Cached functions are free; the rest cost one model call each' +
       (e.verify ? ', plus a verification call per finding.' : '.')}`;
@@ -919,6 +933,9 @@ function render(){
     <span>${esc(m.model)}</span>
     <span>verification ${m.verified ? 'on' : 'off'}</span>
     <span>${m.files_skipped} file(s) skipped</span>
+    ${m.scope ? `<span><b>changed code only</b> since <code>${esc(m.scope.base)}</code>:
+      ${m.scope.functions_selected} of ${m.scope.functions_in_changed_files} functions in
+      ${m.scope.files_changed} changed file(s)</span>` : ''}
     ${st.suppressed ? `<span>${st.suppressed} marked false positive</span>` : ''}
   `;
 

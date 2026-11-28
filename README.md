@@ -36,6 +36,7 @@ and press **Start scan**.
 python cli.py scan src/                           # text report in the terminal
 python cli.py scan . -o webscan.sarif -o report.pdf
 python cli.py scan . --fail-on medium -q          # CI gate: exit 1 on medium+
+python cli.py scan . --diff main                  # only code changed since main
 python cli.py estimate src/                       # cost and time, no scan
 ```
 
@@ -49,6 +50,7 @@ python cli.py estimate src/                       # cost and time, no scan
 | `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Bandit/ESLint/PHPCS cross-check, or the cache. |
 | `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
 | `--repo-root DIR` | SARIF paths are made relative to this (default: current directory). |
+| `--diff REF` | Only functions changed since a git branch, tag or commit (see [Scanning only changed code](#scanning-only-changed-code)). Works with `estimate` too. |
 
 **Exit codes:** `0` nothing at or above `--fail-on` · `1` findings at or above it ·
 `2` error, or an **incomplete** scan — if any function couldn't be analysed (rate
@@ -94,6 +96,7 @@ Add the key under **Settings → Secrets and variables → Actions**. A full exa
 | `path` | `.` | Files or directories to scan, space-separated. |
 | `backend` / `model` | `gemini` / its default | Model to use. |
 | `gemini-api-key` / `groq-api-key` / `deepseek-api-key` | | Key for the chosen backend, from a secret. |
+| `diff-base` | `auto` | `auto`: pull requests scan only their changes, pushes scan everything. `none`: always everything. Or a branch, tag or commit. |
 | `fail-on` | `high` | Fail the job on findings at least this severe (`none` never fails). |
 | `min-confidence` | `uncertain` | Drop findings below this confidence. |
 | `verify` / `baselines` | `true` | Verification pass / Bandit cross-check. |
@@ -116,6 +119,37 @@ Notes:
   alert survives edits elsewhere in the file instead of closing and reopening.
 - `webscan-ignore` comments are reported to code scanning as in-source
   suppressions.
+- On pull requests only the PR's changed functions are scanned (`diff-base: auto`),
+  which keeps PR runs fast and cheap; pushes to `main` still scan everything. The
+  default shallow checkout is fine — the action fetches the base commit itself.
+  Changed-code results go to their own code scanning category
+  (`webscan-changed-code`), so a partial scan is never compared with a full one
+  and code it didn't look at doesn't show up as "fixed".
+
+---
+
+## Scanning only changed code
+
+```bash
+python cli.py scan . --diff main          # CLI
+python cli.py estimate . --diff main      # what that would cost
+```
+
+In the web UI, fill in **only changed since…** next to the path (path scans of a
+git checkout only — uploads have no history to diff).
+
+A function is scanned if it overlaps any line changed between the merge-base of
+the ref and your working tree — committed or not — so it matches what a pull
+request would show. Lines **removed** from a function count too: deleting an
+`if not user.is_admin` check is exactly the kind of change worth a second look.
+Untracked new files are scanned whole. Rule-based tools only report on changed lines.
+
+If git can't find a merge-base (a shallow clone), the diff is taken against the ref
+directly; that can pull in extra changes from the base branch, so it may scan a
+little more than needed, never less.
+
+A changed-code scan is marked as partial. Comparing it with another scan only
+looks at the functions it covered, so everything it skipped isn't reported as fixed.
 
 ---
 
@@ -319,6 +353,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |
 | `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
 | `core/estimate.py` | Pre-scan cost and time estimate |
+| `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/*_chunker.py` | Per-language function extraction |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |

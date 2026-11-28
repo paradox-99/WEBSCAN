@@ -19,7 +19,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, suppress, verifier
+from core import cache, diff, suppress, verifier
+from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import (
     EXT_MAP,
@@ -52,6 +53,8 @@ class ScanOptions:
     # False-positive marks for this target (rows from core.suppress). Matching
     # findings skip the verification pass, since nobody will act on them.
     suppressions: list = field(default_factory=list)
+    # Scan only code changed since this git ref (branch, tag or commit).
+    diff_base: str | None = None
 
 
 @dataclass
@@ -144,13 +147,17 @@ def _relpath(path: str, roots: list[Path]) -> str:
     return p.name
 
 
-def gather(paths: list[str], on_file=None) -> dict:
+def gather(paths: list[str], on_file=None, only: dict | None = None) -> dict:
     """Collect the supported source files under `paths` and split them into
     function chunks — everything a scan does before calling a model. Shared
     with the cost estimator so both see exactly the same functions.
 
     `on_file(index, total, relpath)` is called before each file is chunked
-    (progress reporting; it may raise to cancel)."""
+    (progress reporting; it may raise to cancel).
+
+    `only` (from core.diff.changed_lines) restricts the scan to changed code:
+    files not in it are skipped, and of the rest only functions overlapping a
+    changed line are kept."""
     roots: list[Path] = []
     source_files: list[Path] = []
     skipped_total = 0
@@ -164,8 +171,12 @@ def gather(paths: list[str], on_file=None) -> dict:
     seen: set[str] = set()
     source_files = [f for f in source_files
                     if not (str(f) in seen or seen.add(str(f)))]
+    files_in_scope = len(source_files)
+    if only is not None:
+        source_files = [f for f in source_files if str(f.resolve()) in only]
 
     chunks: list[dict] = []
+    functions_in_changed_files = 0
     file_langs: dict[str, str] = {}
     parse_errors: list[str] = []
     for i, path in enumerate(source_files):
@@ -174,16 +185,22 @@ def gather(paths: list[str], on_file=None) -> dict:
             on_file(i, len(source_files), rel)
         language = EXT_MAP[path.suffix.lower()]
         file_langs[str(path)] = language
+        changed = only.get(str(path.resolve())) if only is not None else None
         try:
             extract = get_chunker(language)
             for c in extract(str(path)):
+                functions_in_changed_files += 1
+                if only is not None and not touches(c["start_line"], c["end_line"], changed):
+                    continue
                 c["language"] = language
                 chunks.append(c)
         except Exception as exc:
             parse_errors.append(f"{rel}: {exc}")
 
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
-            "chunks": chunks, "file_langs": file_langs, "parse_errors": parse_errors}
+            "chunks": chunks, "file_langs": file_langs, "parse_errors": parse_errors,
+            "files_in_scope": files_in_scope,
+            "functions_in_changed_files": functions_in_changed_files}
 
 
 def scan(paths: list[str], opts: ScanOptions | None = None,
@@ -206,11 +223,38 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         check_cancel()
         state.phase, state.total, state.done, state.current = "chunking", total, i + 1, rel
 
-    g = gather(paths, on_file)
+    changes = None
+    if opts.diff_base:
+        changes = diff.changed_lines(paths, opts.diff_base)   # DiffError -> caller
+    only = changes["lines"] if changes else None
+
+    g = gather(paths, on_file, only)
     roots, source_files, skipped_total = g["roots"], g["source_files"], g["skipped"]
     chunks, file_langs, parse_errors = g["chunks"], g["file_langs"], g["parse_errors"]
 
+    scope = None
+    if changes:
+        # What a partial scan covered, so comparisons and reports can tell
+        # "not scanned" apart from "fixed".
+        scope = {
+            "kind": "diff",
+            "base": changes["base"],
+            "base_sha": changes["base_sha"],
+            "merge_base": changes["merge_base"],
+            "files_in_scope": g["files_in_scope"],
+            "files_changed": len(source_files),
+            "functions_in_changed_files": g["functions_in_changed_files"],
+            "functions_selected": len(chunks),
+            "files": sorted({_relpath(str(f), roots) for f in source_files}),
+            "functions": sorted({(_relpath(c["file"], roots), c["name"]) for c in chunks}),
+        }
+
     if not source_files:
+        if changes is not None:
+            # Nothing changed is a clean, complete result for a diff scan.
+            empty = _empty_result(backend, model, skipped_total, started, None)
+            empty["meta"]["scope"] = scope
+            return empty
         return _empty_result(backend, model, skipped_total, started,
                              "No supported source files found "
                              "(.py, .js, .jsx, .ts, .tsx, .php).")
@@ -397,8 +441,12 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 covered.add((f["abs_file"], b["line"]))
 
     for abs_file, items in baseline_by_file.items():
+        changed = only.get(str(Path(abs_file).resolve())) if only is not None else None
         for b in items:
             if b["line"] is None or (abs_file, b["line"]) in covered:
+                continue
+            # A diff scan reports rule-based hits on changed lines only.
+            if only is not None and changed is not None and b["line"] not in changed:
                 continue
             rel = _relpath(abs_file, roots)
             findings.append({
@@ -459,6 +507,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "tokens_total": tokens_in + tokens_out,
             "cache_hits": cache_hits,
             "usage": usage,
+            "scope": scope,
             "findings_raw": sum(1 for f in findings if f.get("source") == "webscan"),
             "concurrency": opts.concurrency,
             "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -548,6 +597,6 @@ def _empty_result(backend: str, model: str, skipped: int, started: float,
             "tokens_in": 0, "tokens_out": 0, "tokens_total": 0,
             "cache_hits": 0, "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         },
-        "problems": {"parse_errors": [], "api_errors": [message],
+        "problems": {"parse_errors": [], "api_errors": [message] if message else [],
                      "baseline_errors": {}},
     }
