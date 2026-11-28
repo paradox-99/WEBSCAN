@@ -40,13 +40,16 @@ and press **Start scan**.
    decorators (`@Get()`, `@Body()`, ...) in TypeScript. Class-level decorators such as
    `@UseGuards(AuthGuard)` are passed along, so guarded methods aren't flagged as unauthenticated.
 2. **Analyse** — every function is sent to the model concurrently, paced by a shared
-   rate limiter that widens automatically when the provider returns a 429.
-3. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. Anything they
-   independently flag on the same lines marks the finding as corroborated. Issues
-   *only* they found are reported too, so nothing is lost.
-4. **Verify** — each flagged function goes back to the model with the claim made
-   about it and a instruction to argue the other side: is this actually reachable
-   and exploitable? This is what separates real findings from noise.
+   rate limiter that widens automatically when the provider returns a 429. The model
+   reports *every* distinct issue in a function, not just the worst one — a handler with
+   both a SQL injection and a missing auth check yields two findings (duplicates are
+   merged, and the count is capped per function).
+3. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. A rule-based hit
+   corroborates the finding nearest to it in the same function. Issues *only* they
+   found are reported too, so nothing is lost.
+4. **Verify** — each finding goes back to the model with the specific claim and line
+   and an instruction to argue the other side: is this actually reachable and
+   exploitable? This is what separates real findings from noise.
 5. **Report** — results in the browser, plus PDF and JSON export.
 
 ### Confidence levels
@@ -92,6 +95,7 @@ You can switch backends per scan from the **Model** dropdown without editing `.e
 | `WEBSCAN_RPM` | `30` | Request budget per minute. Raise it on a paid key. |
 | `WEBSCAN_CACHE_DAYS` | `30` | How long cached findings stay valid. |
 | `WEBSCAN_MAX_FILE_BYTES` | `200000` | Files larger than this are skipped. |
+| `WEBSCAN_MAX_FINDINGS_PER_FUNCTION` | `5` | Cap on findings kept per function (each one costs a verification call). |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
 | `WEBSCAN_PORT` | `5000` | Server port. |
 

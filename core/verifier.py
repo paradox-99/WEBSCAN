@@ -38,10 +38,12 @@ The auditor flagged this {language.upper()} function:
 
 Their claim:
 - Vulnerability: {finding.get('vuln_type') or 'unspecified'}
+- Line: {finding.get('line') or 'unspecified'} (the function spans lines {finding.get('start_line', '?')}–{finding.get('end_line', '?')})
 - Severity: {finding.get('severity') or 'unspecified'}
 - Reasoning: {finding.get('description') or 'none given'}
 
-Decide whether this is a REAL, actionable vulnerability in the code as written.
+Decide whether THIS specific claim is a REAL, actionable vulnerability in the code as
+written. The function may have other problems; ignore them and judge only this claim.
 
 Reject the finding (exploitable=false) if:
 - the dangerous value cannot actually be controlled by an attacker

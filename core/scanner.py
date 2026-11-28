@@ -22,7 +22,7 @@ from pathlib import Path
 from core import cache, verifier
 from core.llm_analyzer import (
     EXT_MAP,
-    analyze_chunk,
+    analyze_function,
     collect_source_files,
     get_chunker,
     resolve_backend,
@@ -220,7 +220,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     cache_hits = 0
     lock = threading.Lock()
 
-    def analyse_one(chunk: dict):
+    def analyse_one(chunk: dict) -> tuple[list[dict], str | None] | None:
+        """Returns (findings, error) for one function, or None if cancelled."""
         nonlocal tokens_in, tokens_out, cache_hits
         if state.cancelled.is_set():
             return None
@@ -228,21 +229,18 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         ckey = cache.key_for(chunk["code"] + chunk.get("context", ""), model, "scan")
         if opts.use_cache:
             hit = cache.get(ckey)
-            if hit is not None:
+            if hit is not None and isinstance(hit.get("findings"), list):
                 with lock:
                     cache_hits += 1
-                return {**hit, "function": chunk["name"],
-                        "start_line": chunk["start_line"],
-                        "end_line": chunk["end_line"], "file": chunk["file"]}
-        finding, in_tok, out_tok = analyze_chunk(
+                return hit["findings"], None
+        found, in_tok, out_tok, error = analyze_function(
             chunk, chunk["language"], backend, model, limiter)
         with lock:
             tokens_in += in_tok
             tokens_out += out_tok
-        if opts.use_cache and finding.get("vuln_type") != "API_ERROR":
-            cache.put(ckey, {k: v for k, v in finding.items()
-                             if k not in ("function", "start_line", "end_line", "file")})
-        return finding
+        if opts.use_cache and error is None:
+            cache.put(ckey, {"findings": found})
+        return found, error
 
     api_errors: list[str] = []
     with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
@@ -252,29 +250,40 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             state.done += 1
             state.current = f"{_relpath(chunk['file'], roots)} › {chunk['name']}()"
             try:
-                result = fut.result()
+                outcome = fut.result()
             except Exception as exc:
                 api_errors.append(f"{chunk['name']}: {exc}")
                 continue
-            if result is None:
+            if outcome is None:
                 continue
-            if result.get("vuln_type") == "API_ERROR":
-                msg = (result.get("description") or "API error").lstrip("⚠ ")
+            found, error = outcome
+            if error:
+                msg = error.lstrip("⚠ ")
                 if msg not in api_errors:
                     api_errors.append(msg)
                 continue
-            if not result.get("vulnerable"):
-                continue
-            findings.append(_build_finding(result, chunk, roots))
+            for item in found:
+                findings.append(_build_finding(item, chunk, roots))
 
     check_cancel()
 
     # ── 5. Corroborate with the rule-based scanners ───────────────────────────
+    # A baseline hit inside a function backs the finding in that function whose
+    # line is nearest to it, so with several findings per function a Bandit
+    # subprocess warning corroborates the command injection, not the SQLi
+    # three lines up. Ties go to every tied finding.
+    by_function: dict[tuple[str, int], list[dict]] = {}
     for f in findings:
-        for b in baseline_by_file.get(f["abs_file"], []):
-            if b["line"] is not None and f["start_line"] <= b["line"] <= f["end_line"]:
-                tag = f"{b['tool']} {b['rule']}".strip()
-                if tag not in f["corroborated_by"]:
+        by_function.setdefault((f["abs_file"], f["start_line"]), []).append(f)
+    for (abs_file, _), group in by_function.items():
+        lo, hi = group[0]["start_line"], group[0]["end_line"]
+        for b in baseline_by_file.get(abs_file, []):
+            if b["line"] is None or not (lo <= b["line"] <= hi):
+                continue
+            best = min(abs(f["line"] - b["line"]) for f in group)
+            tag = f"{b['tool']} {b['rule']}".strip()
+            for f in group:
+                if abs(f["line"] - b["line"]) == best and tag not in f["corroborated_by"]:
                     f["corroborated_by"].append(tag)
 
     # ── 6. Verification pass ──────────────────────────────────────────────────
@@ -286,8 +295,10 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             nonlocal tokens_in, tokens_out, cache_hits
             if state.cancelled.is_set():
                 return
+            # Keyed per claim: one function can now carry several findings.
             vkey = cache.key_for(
-                f["code"] + "\n--\n" + str(f.get("vuln_type")), model, "verify")
+                f"{f['code']}\n--\n{f.get('vuln_type')}\n{f['line'] - f['start_line']}",
+                model, "verify")
             if opts.use_cache:
                 hit = cache.get(vkey)
                 if hit is not None:
@@ -399,7 +410,7 @@ def _build_finding(result: dict, chunk: dict, roots: list[Path]) -> dict:
         line = chunk["start_line"]
     return {
         "id": _finding_id(rel, chunk["name"], chunk["start_line"],
-                          str(result.get("vuln_type"))),
+                          f"{result.get('vuln_type')}:{line}"),
         "source": "webscan",
         "file": rel,
         "abs_file": str(Path(chunk["file"]).resolve()),

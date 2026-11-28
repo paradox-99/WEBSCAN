@@ -146,22 +146,88 @@ Function to analyse:
 File: {chunk["file"]}  Function: {chunk["name"]}  Lines: {chunk["start_line"]}–{chunk["end_line"]}
 
 Instructions:
-1. If the function is vulnerable, identify the most critical issue.
-2. Write a clear, plain-English description of WHY it is vulnerable and WHAT an attacker could do.
-3. Provide a concrete, specific fix — show the corrected code pattern or the exact change needed.
-4. Assign the matching OWASP Top 10 2021 category if applicable.
-5. If no vulnerability exists, set "vulnerable" to false and all other fields to null.
+1. List EVERY distinct security vulnerability in the function, each as its own entry.
+   Two different problems are two entries even on the same line (e.g. a SQL injection
+   AND a missing authorization check). The same problem occurring several times is ONE
+   entry, pointing at the most relevant line.
+2. Only real vulnerabilities — no style, performance or robustness notes, and no
+   generic hardening advice. Do not pad the list; most functions have zero or one issue.
+3. For each: a plain-English description of WHY it is vulnerable and WHAT an attacker
+   could do, a concrete fix (the corrected code pattern or exact change), and the
+   matching OWASP Top 10 2021 category if applicable.
+4. Order entries from most to least severe. At most {_MAX_FINDINGS} entries.
+5. If the function has no vulnerability, return an empty list.
 
 Respond ONLY with a JSON object — no markdown fences, no extra text:
 {{
-  "vulnerable": true | false,
-  "vuln_type": "<concise vulnerability name, e.g. SQL Injection, or null>",
-  "line_number": <most relevant line number as integer, or null>,
-  "severity": "High" | "Medium" | "Low" | "None",
-  "description": "<2-3 sentences explaining what is wrong and what an attacker can do>",
-  "fix": "<specific fix: show the corrected code pattern or exact change required>",
-  "owasp_category": "<e.g. A03:2021 – Injection, or null>"
+  "findings": [
+    {{
+      "vuln_type": "<concise vulnerability name, e.g. SQL Injection>",
+      "line_number": <most relevant line number as integer>,
+      "severity": "High" | "Medium" | "Low",
+      "description": "<2-3 sentences explaining what is wrong and what an attacker can do>",
+      "fix": "<specific fix: show the corrected code pattern or exact change required>",
+      "owasp_category": "<e.g. A03:2021 – Injection, or null>"
+    }}
+  ]
 }}"""
+
+
+# Upper bound on findings kept per function, so a confused reply cannot flood
+# the report (and the verification pass, which costs one call per finding).
+_MAX_FINDINGS = max(1, int(os.getenv("WEBSCAN_MAX_FINDINGS_PER_FUNCTION", "5")))
+
+_SEVERITY_RANK = {"High": 0, "Medium": 1, "Low": 2}
+
+
+def _normalize_findings(result) -> list[dict]:
+    """Turn a model reply into a clean list of findings.
+
+    Accepts the current `{"findings": [...]}` shape, a bare list, and the
+    older single-finding `{"vulnerable": true, ...}` shape, since models
+    occasionally fall back to it. Drops empty / "not vulnerable" entries,
+    merges duplicates (same issue on the same line) and caps the count."""
+    if isinstance(result, list):
+        items = result
+    elif isinstance(result, dict) and isinstance(result.get("findings"), list):
+        items = result["findings"]
+    elif isinstance(result, dict) and result.get("vulnerable"):
+        items = [result]
+    else:
+        items = []
+
+    out: list[dict] = []
+    seen: set[tuple[str, object]] = set()
+    for item in items:
+        if not isinstance(item, dict) or item.get("vulnerable") is False:
+            continue
+        vuln = str(item.get("vuln_type") or "").strip()
+        if not vuln or vuln.lower() in ("none", "null", "n/a"):
+            continue
+        severity = item.get("severity")
+        if severity == "None":
+            continue
+        line = item.get("line_number")
+        if not isinstance(line, int):
+            try:
+                line = int(line)
+            except (TypeError, ValueError):
+                line = None
+        key = (re.sub(r"[^a-z0-9]", "", vuln.lower()), line)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "vuln_type": vuln,
+            "line_number": line,
+            "severity": severity if severity in _SEVERITY_RANK else "Medium",
+            "description": item.get("description") or "",
+            "fix": item.get("fix") or "",
+            "owasp_category": item.get("owasp_category"),
+        })
+
+    out.sort(key=lambda f: _SEVERITY_RANK[f["severity"]])
+    return out[:_MAX_FINDINGS]
 
 
 # ── JSON repair ────────────────────────────────────────────────────────────────
@@ -352,20 +418,44 @@ def _call_api(prompt: str) -> tuple[dict, int, int]:
 
 # ── Public API ─────────────────────────────────────────────────────────────────
 
+def analyze_function(chunk: dict, language: str, backend: str | None = None,
+                     model: str | None = None, limiter: RateLimiter | None = None
+                     ) -> tuple[list[dict], int, int, str | None]:
+    """Analyse one function for every vulnerability it contains.
+
+    Returns (findings, input_tokens, output_tokens, error). `findings` is empty
+    for a clean function; `error` is set (and findings empty) when the model
+    call failed, so callers can tell "safe" apart from "unknown"."""
+    prompt = _build_prompt(chunk, language)
+    result, in_tok, out_tok = call_model(prompt, backend, model, limiter)
+    if isinstance(result, dict) and result.get("vuln_type") == "API_ERROR":
+        return [], in_tok, out_tok, (result.get("description") or "API error")
+    return _normalize_findings(result), in_tok, out_tok, None
+
+
 def analyze_chunk(chunk: dict, language: str, backend: str | None = None,
                   model: str | None = None,
                   limiter: RateLimiter | None = None) -> tuple[dict, int, int]:
-    """Analyse a single chunk. Returns (finding, input_tokens, output_tokens)."""
-    prompt = _build_prompt(chunk, language)
-    result, in_tok, out_tok = call_model(prompt, backend, model, limiter)
-    finding = {
+    """Analyse a single chunk in the legacy single-finding shape.
+
+    Returns (finding, input_tokens, output_tokens). The top-level fields
+    describe the most severe issue; `findings` holds all of them."""
+    findings, in_tok, out_tok, error = analyze_function(
+        chunk, language, backend, model, limiter)
+    base = {
         "function": chunk["name"],
         "start_line": chunk["start_line"],
         "end_line": chunk["end_line"],
         "file": chunk["file"],
-        **result,
     }
-    return finding, in_tok, out_tok
+    if error:
+        return ({**base, **_error_payload(model or "", RuntimeError(error.lstrip("⚠ ")))[0]},
+                in_tok, out_tok)
+    if not findings:
+        return {**base, "vulnerable": False, "vuln_type": None, "line_number": None,
+                "severity": "None", "description": None, "fix": None,
+                "owasp_category": None, "findings": []}, in_tok, out_tok
+    return {**base, "vulnerable": True, **findings[0], "findings": findings}, in_tok, out_tok
 
 
 def analyze_chunks(chunks: list[dict], language: str) -> dict:
