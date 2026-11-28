@@ -269,20 +269,35 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         if state.cancelled.is_set():
             return None
         ckey = scan_cache_key(chunk, model)
+        start = chunk["start_line"]
         if opts.use_cache:
             hit = cache.get(ckey)
             if hit is not None and isinstance(hit.get("findings"), list):
                 with lock:
                     cache_hits += 1
-                return hit["findings"], None
+                found = hit["findings"]
+                # The key is the function's code, not where it sits: the same
+                # function can move down the file. Lines are cached relative
+                # to its first line (entries without the flag predate that).
+                if hit.get("relative_lines"):
+                    found = [{**f, "line_number": (f["line_number"] + start
+                                                   if isinstance(f.get("line_number"), int)
+                                                   else None)} for f in found]
+                return found, None
         found, in_tok, out_tok, error = analyze_function(
             chunk, chunk["language"], backend, model, limiter)
         record("scan", in_tok, out_tok, len(build_scan_prompt(chunk, chunk["language"])))
         if opts.use_cache and error is None:
-            cache.put(ckey, {"findings": found})
+            cache.put(ckey, {"relative_lines": True, "findings": [
+                {**f, "line_number": (f["line_number"] - start
+                                      if isinstance(f.get("line_number"), int) else None)}
+                for f in found]})
         return found, error
 
     api_errors: list[str] = []
+    # Functions the model never judged. A CI run must not mistake "every call
+    # failed" for "no vulnerabilities", so this is reported in meta.
+    functions_failed = 0
     with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
         futures = {pool.submit(analyse_one, c): c for c in chunks}
         for fut in as_completed(futures):
@@ -292,12 +307,14 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             try:
                 outcome = fut.result()
             except Exception as exc:
+                functions_failed += 1
                 api_errors.append(f"{chunk['name']}: {exc}")
                 continue
             if outcome is None:
                 continue
             found, error = outcome
             if error:
+                functions_failed += 1
                 msg = error.lstrip("⚠ ")
                 if msg not in api_errors:
                     api_errors.append(msg)
@@ -434,6 +451,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "files_scanned": len(source_files),
             "files_skipped": skipped_total,
             "functions_analysed": len(chunks),
+            "functions_failed": functions_failed,
+            "parse_failures": len(parse_errors),
             "duration_seconds": round(duration, 1),
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
