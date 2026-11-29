@@ -108,6 +108,8 @@ def display_path(f: dict, root: str | Path | None = None) -> str:
 def _rule_id(f: dict) -> str:
     if f.get("source", "webscan") == "webscan":
         return f"webscan/{kind_of(f)}"
+    if f.get("rule"):                       # secrets rule, OSV advisory id
+        return f"{f['source']}/{f['rule']}"
     rule = (f.get("corroborated_by") or [f.get("vuln_type", "")])[0]
     return f"{f.get('source')}/{rule.split()[-1] if rule else 'finding'}"
 
@@ -297,6 +299,8 @@ def to_markdown(result: dict, findings: list[dict], fail_on: str = "high",
     ]
     if meta.get("scope"):
         lines += ["", f"_{scope_line(meta)}._"]
+    if checks_note(meta):
+        lines += ["", f"_{checks_note(meta)}._"]
     if meta.get("functions_failed"):
         lines += ["", f"> ⚠️ **{meta['functions_failed']} function(s) could not be analysed** "
                       "— this scan is incomplete."]
@@ -384,4 +388,26 @@ def to_text(result: dict, findings: list[dict], color: bool = False,
         out.append(c(f"! {e}", "High"))
     for tool_err in (problems.get("baseline_errors") or {}).values():
         out.append(c(f"  note: {tool_err}", "dim"))
+    note = checks_note(meta, problems)
+    if note:
+        out.append(c(f"  {note}", "dim"))
     return "\n".join(out) + "\n"
+
+
+def checks_note(meta: dict, problems: dict | None = None) -> str:
+    """What the secrets and dependency checks covered, in one line."""
+    bits = []
+    s = meta.get("secrets")
+    if s:
+        bits.append(f"secrets: {s.get('files', 0)} files read")
+    d = meta.get("deps")
+    if d:
+        if d.get("error"):
+            bits.append(f"dependencies NOT checked: {d['error']}")
+        else:
+            bits.append(f"dependencies: {d.get('packages', 0)} packages in "
+                        f"{d.get('manifests', 0)} lockfile(s) checked against OSV")
+        if d.get("unpinned"):
+            bits.append(f"{len(d['unpinned'])} manifest(s) without a lockfile not checked "
+                        f"({', '.join(d['unpinned'][:3])})")
+    return " · ".join(bits)

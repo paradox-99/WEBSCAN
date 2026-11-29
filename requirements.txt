@@ -10,3 +10,4 @@ tree-sitter-javascript
 tree-sitter-typescript
 tree-sitter-php
 bandit
+semgrep

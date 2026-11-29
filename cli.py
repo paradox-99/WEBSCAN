@@ -109,6 +109,10 @@ def cmd_scan(args) -> int:
                        diff_base=args.diff, include_tests=args.include_tests)
     if args.no_call_context:
         opts.call_context = False
+    if args.no_secrets:
+        opts.secrets = False
+    if args.no_deps:
+        opts.deps = False
     if args.concurrency:
         opts.concurrency = args.concurrency
     if args.rpm:
@@ -140,7 +144,7 @@ def cmd_scan(args) -> int:
     finally:
         signal.signal(signal.SIGINT, previous)
 
-    if not args.no_history and result.get("meta", {}).get("files_scanned"):
+    if not args.no_history and _scanned_anything(result.get("meta", {})):
         import uuid
         sid = uuid.uuid4().hex[:12]
         meta = result["meta"]
@@ -198,7 +202,7 @@ def cmd_scan(args) -> int:
     if meta.get("scope") and not meta.get("functions_analysed"):
         # Diff scan with nothing changed (or no changed function): clean pass.
         return 0
-    if not meta.get("files_scanned"):
+    if not _scanned_anything(meta):
         _err("; ".join(result.get("problems", {}).get("api_errors", []))
              or "no supported source files found")
         return 2
@@ -208,6 +212,13 @@ def cmd_scan(args) -> int:
              "(pass --allow-incomplete to accept partial results)")
         return 2
     return 1 if formats.at_or_above(findings, args.fail_on) else 0
+
+
+def _scanned_anything(meta: dict) -> bool:
+    """Source files, or config files / lockfiles for the secrets and
+    dependency checks."""
+    return bool(meta.get("files_scanned") or (meta.get("secrets") or {}).get("files")
+                or (meta.get("deps") or {}).get("manifests"))
 
 
 def cmd_estimate(args) -> int:
@@ -297,7 +308,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "a local model, so no code leaves this machine")
     s.add_argument("--model", help="model name override")
     s.add_argument("--no-baselines", action="store_true",
-                   help="skip the Bandit/ESLint/PHPCS cross-check")
+                   help="skip the Semgrep/Bandit cross-check")
+    s.add_argument("--no-secrets", action="store_true",
+                   help="skip the hard-coded secrets check")
+    s.add_argument("--no-deps", action="store_true",
+                   help="skip the vulnerable-dependency check (it sends package names "
+                        "and versions, never code, to api.osv.dev)")
     s.add_argument("--no-call-context", action="store_true",
                    help="verify each finding without showing the model the project "
                         "functions it calls and is called from")

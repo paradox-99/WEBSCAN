@@ -24,6 +24,8 @@ from werkzeug.utils import secure_filename
 sys.path.insert(0, str(Path(__file__).parent))
 
 from core import cache, history, patches, suppress
+from core import deps as deps_check
+from core import secrets as secrets_check
 from core.compare import compare as compare_scans
 from core.diff import DiffError, changed_lines
 from core.estimate import estimate as estimate_cost
@@ -40,6 +42,14 @@ WORK_DIR.mkdir(exist_ok=True)
 
 ALLOWED_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".php"}
 ARCHIVE_EXTS = {".zip"}
+
+
+def _wanted(name: str) -> bool:
+    """Source files, plus what the secrets and dependency checks read:
+    config files (.env, YAML, JSON, ...) and lockfiles."""
+    p = Path(name)
+    return (p.suffix.lower() in ALLOWED_EXTS or secrets_check.is_candidate(p)
+            or deps_check.is_manifest(p))
 
 _JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 
@@ -86,7 +96,7 @@ def _safe_extract(zip_path: Path, dest: Path) -> int:
             name = member.filename
             if name.startswith("/") or ".." in Path(name).parts:
                 continue
-            if Path(name).suffix.lower() not in ALLOWED_EXTS:
+            if not _wanted(name):
                 continue
             target = (dest / name).resolve()
             if not target.is_relative_to(dest):
@@ -135,7 +145,7 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
                 tmp_zip.unlink(missing_ok=True)
             continue
 
-        if suffix not in ALLOWED_EXTS:
+        if not _wanted(rel.name):
             rejected.append(rel.name)
             continue
 
@@ -191,6 +201,8 @@ def _options_from_form() -> ScanOptions:
         use_cache=request.form.get("cache", "true") == "true",
         backend=request.form.get("backend") or None,
         include_tests=request.form.get("tests") == "true",
+        secrets=request.form.get("secrets", "true") == "true",
+        deps=request.form.get("deps", "true") == "true",
     )
     try:
         opts.concurrency = max(1, min(24, int(request.form.get("concurrency", 8))))
@@ -238,8 +250,9 @@ def _stage_request(job_id: str):
     if not paths:
         shutil.rmtree(workdir, ignore_errors=True)
         return None, (jsonify({
-            "error": "No supported source files found. "
-                     "WEBSCAN reads .py, .js, .jsx, .ts, .tsx and .php.",
+            "error": "No supported files found. WEBSCAN reads .py, .js, .jsx, .ts, .tsx "
+                     "and .php, plus config files and lockfiles for the secrets and "
+                     "dependency checks.",
             "rejected": rejected,
         }), 400)
     return (workdir, paths, label, rejected), None
@@ -331,6 +344,8 @@ def api_scan():
         "include_tests": opts.include_tests,
         "verify": opts.verify,
         "baselines": opts.baselines,
+        "secrets": opts.secrets,
+        "deps": opts.deps,
         "cache": opts.use_cache,
         "concurrency": opts.concurrency,
     }

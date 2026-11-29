@@ -42,7 +42,13 @@ inputs:
     description: Run the second-pass exploitability check (cuts false positives, costs extra calls).
     default: "true"
   baselines:
-    description: Cross-check with Bandit (installed) and ESLint/PHPCS (if present on the runner).
+    description: Cross-check with Semgrep (all languages) and Bandit (Python). Semgrep fetches its rules from the Semgrep registry; no code is sent.
+    default: "true"
+  secrets:
+    description: Look for hard-coded secrets in source and config files.
+    default: "true"
+  dependencies:
+    description: Check lockfiles for known-vulnerable dependencies (sends package names and versions, never code, to api.osv.dev).
     default: "true"
   include-tests:
     description: Also scan test files (test_*.py, *.test.ts, *Test.php, tests/ folders...), skipped by default.
@@ -121,6 +127,8 @@ runs:
         IN_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         IN_VERIFY: ${{ inputs.verify }}
         IN_BASELINES: ${{ inputs.baselines }}
+        IN_SECRETS: ${{ inputs.secrets }}
+        IN_DEPS: ${{ inputs.dependencies }}
         IN_INCLUDE_TESTS: ${{ inputs.include-tests }}
         IN_SARIF: ${{ inputs.sarif-file }}
         IN_CACHE: ${{ inputs.cache }}
@@ -151,6 +159,8 @@ runs:
         [ -n "$IN_MODEL" ] && args+=(--model "$IN_MODEL")
         [ "$IN_VERIFY" = "true" ] || args+=(--no-verify)
         [ "$IN_BASELINES" = "true" ] || args+=(--no-baselines)
+        [ "$IN_SECRETS" = "true" ] || args+=(--no-secrets)
+        [ "$IN_DEPS" = "true" ] || args+=(--no-deps)
         [ "$IN_INCLUDE_TESTS" = "true" ] && args+=(--include-tests)
         [ "$IN_CACHE" = "true" ] || args+=(--no-cache)
         [ -n "$IN_CONCURRENCY" ] && args+=(--concurrency "$IN_CONCURRENCY")

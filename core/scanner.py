@@ -19,9 +19,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, callgraph, diff, patches, suppress, verifier
+from core import cache, callgraph, deps, diff, patches, secrets, suppress, verifier
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
+from core.llm_analyzer import _SKIP_DIRS as SKIP_DIRS
 from core.llm_analyzer import (
     EXT_MAP,
     analyze_function,
@@ -61,6 +62,11 @@ class ScanOptions:
     # the ones that call it (core.callgraph). Budget in characters; 0 = off.
     call_context: bool = os.getenv("WEBSCAN_CALL_CONTEXT", "1").lower() not in ("0", "false", "no")
     call_context_chars: int = int(os.getenv("WEBSCAN_CALL_CONTEXT_CHARS", "6000"))
+    # Hard-coded secrets in source and config files (core.secrets): local.
+    secrets: bool = os.getenv("WEBSCAN_SECRETS", "1").lower() not in ("0", "false", "no")
+    # Known-vulnerable dependencies from lockfiles (core.deps). Sends package
+    # names and versions, never code, to api.osv.dev.
+    deps: bool = os.getenv("WEBSCAN_DEPS", "1").lower() not in ("0", "false", "no")
 
 
 @dataclass
@@ -100,8 +106,12 @@ def _finding_id(file: str, fn: str, start: int, vuln: str) -> str:
     return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:12]
 
 
+# Semgrep's confidence in a rule, as the confidence of a finding only it made.
+_SEMGREP_CONFIDENCE = {"HIGH": CONFIRMED, "MEDIUM": LIKELY, "LOW": UNCERTAIN}
+
+
 def _norm_baseline(raw: dict, tool: str, filepath: str) -> dict | None:
-    """Normalise a Bandit/ESLint/PHPCS finding into one shape."""
+    """Normalise a Bandit/Semgrep/ESLint/PHPCS finding into one shape."""
     if raw.get("error"):
         return None
     line = raw.get("line_number") or raw.get("line")
@@ -109,8 +119,8 @@ def _norm_baseline(raw: dict, tool: str, filepath: str) -> dict | None:
              or raw.get("rule_id") or raw.get("code") or "Finding")
     sev = str(raw.get("severity", "MEDIUM")).upper()
     sev = {"HIGH": "High", "ERROR": "High", "MEDIUM": "Medium",
-           "WARNING": "Medium", "LOW": "Low"}.get(sev, "Medium")
-    return {
+           "WARNING": "Medium", "LOW": "Low", "INFO": "Low"}.get(sev, "Medium")
+    out = {
         "tool": tool,
         "line": line,
         "label": label,
@@ -118,19 +128,36 @@ def _norm_baseline(raw: dict, tool: str, filepath: str) -> dict | None:
         "message": raw.get("message") or raw.get("code") or "",
         "rule": raw.get("test_id") or raw.get("rule_id") or raw.get("code") or "",
         "file": filepath,
+        "confidence": CONFIRMED,
     }
+    if tool == "Semgrep":
+        out["confidence"] = _SEMGREP_CONFIDENCE.get(raw.get("confidence"), LIKELY)
+        out["owasp"] = raw.get("owasp") or ""
+    return out
 
 
-def _run_baseline(filepath: str, language: str) -> tuple[list[dict], str | None]:
+def _file_tools(language: str, semgrep: bool) -> list[str]:
+    """Per-file cross-check tools for a language. Semgrep, when installed,
+    covers every language in one run and replaces ESLint and PHPCS; Bandit
+    still runs on Python."""
+    tools = ["Bandit"] if language == "python" else []
+    if not semgrep:
+        tools += {"javascript": ["ESLint"], "typescript": ["ESLint"],
+                  "php": ["PHPCS"]}.get(language, [])
+    return tools
+
+
+def _run_baseline(filepath: str, language: str, tool: str | None = None
+                  ) -> tuple[list[dict], str | None]:
     """Returns (normalised findings, error message if the tool is unavailable)."""
     from tools import bandit_runner, eslint_runner, phpcs_runner
 
-    runner = {"python": bandit_runner, "javascript": eslint_runner,
-              "typescript": eslint_runner, "php": phpcs_runner}.get(language)
+    tool = tool or _BASELINE_FOR.get(language)
+    runner = {"Bandit": bandit_runner, "ESLint": eslint_runner,
+              "PHPCS": phpcs_runner}.get(tool or "")
     if runner is None:
         return [], None
 
-    tool = _BASELINE_FOR[language]
     try:
         raw = runner.run(filepath)
     except Exception as exc:
@@ -291,7 +318,15 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "functions": sorted({(_relpath(c["file"], roots), c["name"]) for c in chunks}),
         }
 
-    if not source_files:
+    # Files read by the secrets and dependency checks besides source code:
+    # config files, lockfiles. A diff scan reads only the changed ones.
+    def in_diff(p: Path) -> bool:
+        return only is None or str(p.resolve()) in only
+    config_files = ([p for p in secrets.collect(paths, SKIP_DIRS, opts.include_tests)
+                     if in_diff(p)] if opts.secrets else [])
+    manifests = [p for p in deps.collect(paths, SKIP_DIRS) if in_diff(p)] if opts.deps else []
+
+    if not source_files and not config_files and not manifests:
         if changes is not None:
             # Nothing changed is a clean, complete result for a diff scan.
             empty = _empty_result(backend, model, skipped_total, started, None)
@@ -309,28 +344,77 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         return empty
 
     # ── 3. Baselines (subprocesses, run alongside) ────────────────────────────
+    # Semgrep runs once over every source file; Bandit (and, without Semgrep,
+    # ESLint / PHPCS) once per file.
     baseline_by_file: dict[str, list[dict]] = {}
     baseline_errors: dict[str, str] = {}
-    if opts.baselines:
+    if opts.baselines and source_files:
+        from tools import semgrep_runner
+        use_semgrep = semgrep_runner.available()
+        jobs = [(str(p), file_langs[str(p)], tool) for p in source_files
+                for tool in _file_tools(file_langs[str(p)], use_semgrep)]
         state.phase = "baselines"
-        state.done, state.total = 0, len(source_files)
+        state.done, state.total = 0, len(jobs) + (1 if use_semgrep else 0)
+        if not use_semgrep:
+            baseline_errors["Semgrep"] = ("Semgrep is not installed (pip install semgrep), so "
+                                          "JavaScript, TypeScript and PHP fall back to ESLint "
+                                          "and PHPCS where those are installed.")
         with ThreadPoolExecutor(max_workers=min(4, opts.concurrency)) as pool:
-            futures = {
-                pool.submit(_run_baseline, str(p), file_langs[str(p)]): p
-                for p in source_files
-            }
+            futures = {pool.submit(_run_baseline, path, lang, tool): (path, tool)
+                       for path, lang, tool in jobs}
+            if use_semgrep:
+                futures[pool.submit(semgrep_runner.run_batch,
+                                    [str(p) for p in source_files])] = ("", "Semgrep")
             for fut in as_completed(futures):
-                path = futures[fut]
+                path, tool = futures[fut]
                 state.done += 1
-                state.current = _relpath(str(path), roots)
+                state.current = _relpath(path, roots) if path else "Semgrep"
                 try:
                     found, err = fut.result()
                 except Exception as exc:
-                    found, err = [], str(exc)
-                if found:
-                    baseline_by_file[str(path)] = found
+                    found, err = ({} if tool == "Semgrep" else []), str(exc)
+                if tool == "Semgrep":
+                    for f, items in (found or {}).items():
+                        normed = [n for n in (_norm_baseline(r, "Semgrep", f) for r in items) if n]
+                        baseline_by_file.setdefault(f, []).extend(normed)
+                elif found:
+                    baseline_by_file.setdefault(path, []).extend(found)
                 if err:
-                    baseline_errors.setdefault(_BASELINE_FOR[file_langs[str(path)]], err)
+                    baseline_errors.setdefault(tool, err)
+
+    # ── 3b. Hard-coded secrets (local, fast) ──────────────────────────────────
+    secrets_meta = None
+    found_secrets: dict[str, list[str]] = {}
+    if opts.secrets:
+        state.phase, state.current = "secrets", ""
+        targets = source_files + config_files
+        hits = secrets.scan_files(targets, paths)
+        for f, items in hits.items():
+            found_secrets[f] = [s["secret"] for s in items]
+            for s in items:
+                label = s["label"]
+                if not label.startswith("Hard-coded"):
+                    # "GitHub token" stays, "Private key" -> "private key"
+                    if label.split()[0] in ("Private", "Password"):
+                        label = label[0].lower() + label[1:]
+                    label = f"Hard-coded {label}"
+                baseline_by_file.setdefault(f, []).append({
+                    "tool": "Secrets", "line": s["line"],
+                    "label": label,
+                    "severity": s["severity"], "message": s["message"], "rule": s["rule"],
+                    "file": f, "confidence": s["confidence"],
+                    # A secret backs a model finding on its own line only, and
+                    # is masked wherever its line is shown.
+                    "exact_line": True, "redact": [s["secret"]],
+                })
+        secrets_meta = {"files": len(targets),
+                        "found": sum(len(v) for v in hits.values())}
+
+    # ── 3c. Vulnerable dependencies (OSV; package names and versions only) ────
+    deps_result = None
+    if manifests:
+        state.phase, state.current = "dependencies", ""
+        deps_result = deps.check(manifests)
 
     # ── 4. LLM analysis (concurrent) ──────────────────────────────────────────
     state.phase = "analyzing"
@@ -440,11 +524,17 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         for b in baseline_by_file.get(abs_file, []):
             if b["line"] is None or not owns(group[0], b["line"]):
                 continue
-            best = min(abs(f["line"] - b["line"]) for f in group)
             tag = f"{b['tool']} {b['rule']}".strip()
-            for f in group:
-                if abs(f["line"] - b["line"]) == best and tag not in f["corroborated_by"]:
+            if b.get("exact_line"):
+                # A secret says nothing about an injection three lines away.
+                targets = [f for f in group if f["line"] == b["line"]]
+            else:
+                best = min(abs(f["line"] - b["line"]) for f in group)
+                targets = [f for f in group if abs(f["line"] - b["line"]) == best]
+            for f in targets:
+                if tag not in f["corroborated_by"]:
                     f["corroborated_by"].append(tag)
+                    b["backs"] = True
 
     # ── 5b. False-positive marks and webscan-ignore comments ──────────────────
     suppress.apply({"findings": findings}, opts.suppressions)
@@ -513,42 +603,53 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     covered: set[tuple[str, int]] = set()
     for f in findings:
         for b in baseline_by_file.get(f["abs_file"], []):
-            if b["line"] is not None and f.get("source") == "webscan" and owns(f, b["line"]):
+            if (b["line"] is not None and not b.get("exact_line")
+                    and f.get("source") == "webscan" and owns(f, b["line"])):
                 covered.add((f["abs_file"], b["line"]))
 
     for abs_file, items in baseline_by_file.items():
         changed = only.get(str(Path(abs_file).resolve())) if only is not None else None
+        # Several rules on one line (Semgrep often fires two or three, Bandit
+        # and Semgrep agree) make one finding, not one per rule.
+        by_line: dict[int, list[dict]] = {}
         for b in items:
-            if b["line"] is None or (abs_file, b["line"]) in covered:
+            if b["line"] is None or b.get("backs"):
+                continue
+            if not b.get("exact_line") and (abs_file, b["line"]) in covered:
                 continue
             # A diff scan reports rule-based hits on changed lines only.
             if only is not None and changed is not None and b["line"] not in changed:
                 continue
-            rel = _relpath(abs_file, roots)
-            findings.append({
-                "id": _finding_id(rel, "-", b["line"], b["label"]),
-                "source": b["tool"].lower(),
-                "file": rel,
-                "abs_file": abs_file,
-                "language": file_langs.get(abs_file, ""),
-                "function": "",
-                "start_line": b["line"],
-                "end_line": b["line"],
-                "line": b["line"],
-                "severity": b["severity"],
-                "vuln_type": b["label"],
-                "owasp": "",
-                "description": b["message"],
-                "fix": "",
-                "patch": None,
-                "code": _read_snippet(abs_file, b["line"]),
-                # Lets a false-positive mark follow this line if it moves.
-                "line_text": _read_snippet(abs_file, b["line"], context=0).strip(),
-                "confidence": CONFIRMED,
-                "corroborated_by": [f"{b['tool']} {b['rule']}".strip()],
-                "verification": None,
-                "entry_point": False,
-            })
+            by_line.setdefault(b["line"], []).append(b)
+        for line, group in sorted(by_line.items()):
+            findings.append(_baseline_finding(abs_file, line, group, roots,
+                                              file_langs.get(abs_file, "")))
+
+    # ── 8. Vulnerable dependencies ────────────────────────────────────────────
+    deps_meta = None
+    if deps_result is not None:
+        vulnerable = 0
+        for d in deps_result["findings"]:
+            changed = only.get(str(Path(d["file"]).resolve())) if only is not None else None
+            if only is not None and changed is not None and d["line"] not in changed:
+                continue
+            findings.append(_dependency_finding(d, roots))
+            vulnerable += 1
+        deps_meta = {"manifests": deps_result["manifests"], "packages": deps_result["packages"],
+                     "vulnerable": vulnerable,
+                     "unpinned": [_relpath(p, roots) for p in deps_result["unpinned"]],
+                     "error": deps_result["error"]}
+        parse_errors += deps_result["parse_errors"]
+
+    # Secrets found in a file are masked in everything shown from it, the
+    # model's findings included: results are stored and exported. (A patch
+    # keeps its exact text, which applying it needs.)
+    for f in findings:
+        hidden = found_secrets.get(f.get("abs_file", ""))
+        if hidden:
+            for key in ("code", "line_text", "description", "fix"):
+                if f.get(key):
+                    f[key] = _mask(f[key], hidden)
 
     findings.sort(key=lambda f: (
         verifier.confidence_rank(f.get("confidence", UNCERTAIN)),
@@ -574,6 +675,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "verified": opts.verify,
             "call_context": want_context,
             "baselines": opts.baselines,
+            "secrets": secrets_meta,
+            "deps": deps_meta,
             "files_scanned": len(source_files),
             "files_skipped": skipped_total,
             **tests_meta,
@@ -595,6 +698,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "parse_errors": parse_errors,
             "api_errors": api_errors[:5],
             "baseline_errors": baseline_errors,
+            "deps_error": (deps_meta or {}).get("error"),
         },
     }
 
@@ -633,6 +737,116 @@ def _build_finding(result: dict, chunk: dict, roots: list[Path]) -> dict:
         "corroborated_by": [],
         "verification": None,
         "entry_point": bool(chunk.get("is_route")),
+    }
+
+
+_CONF_RANK = {CONFIRMED: 0, LIKELY: 1, UNCERTAIN: 2}
+
+
+def _mask(text: str, secrets_: list[str]) -> str:
+    for s in secrets_:
+        if s and not s.startswith("-----BEGIN"):
+            text = text.replace(s, secrets.redact(s))
+    return text
+
+
+def _baseline_finding(abs_file: str, line: int, group: list[dict], roots: list[Path],
+                      language: str) -> dict:
+    """One finding for the rule-based hits on one line, led by the most
+    severe (then most confident) of them."""
+    group = sorted(group, key=lambda b: (_SEVERITY_ORDER.get(b["severity"], 5),
+                                         _CONF_RANK.get(b.get("confidence"), 3)))
+    lead = group[0]
+    rel = _relpath(abs_file, roots)
+    hidden = [s for b in group for s in b.get("redact", [])]
+    tags = []
+    for b in group:
+        tag = f"{b['tool']} {b['rule']}".strip()
+        if tag not in tags:
+            tags.append(tag)
+    description = lead["message"]
+    others = [b for b in group[1:] if b["message"] and b["message"] != lead["message"]]
+    if others:
+        description += " Also flagged here: " + "; ".join(
+            f"{b['label']} ({b['tool']})" for b in others[:3]) + "."
+    finding = {
+        "id": _finding_id(rel, "-", line, lead["label"]),
+        "source": lead["tool"].lower(),
+        "file": rel,
+        "abs_file": abs_file,
+        "language": language,
+        "function": "",
+        "start_line": line,
+        "end_line": line,
+        "line": line,
+        "severity": lead["severity"],
+        "vuln_type": lead["label"],
+        "owasp": lead.get("owasp", ""),
+        "description": _mask(description, hidden),
+        "fix": "",
+        "patch": None,
+        "code": _mask(_read_snippet(abs_file, line), hidden),
+        # Lets a false-positive mark follow this line if it moves.
+        "line_text": _mask(_read_snippet(abs_file, line, context=0).strip(), hidden),
+        "confidence": min((b.get("confidence", CONFIRMED) for b in group),
+                          key=lambda c: _CONF_RANK.get(c, 3)),
+        "corroborated_by": tags,
+        "verification": None,
+        "entry_point": False,
+    }
+    if lead["tool"] == "Secrets":
+        finding["rule"] = lead["rule"]
+        finding["fix"] = ("Revoke and rotate this credential, then load it from an "
+                          "environment variable or a secret manager instead of the file.")
+    return finding
+
+
+def _dependency_finding(d: dict, roots: list[Path]) -> dict:
+    abs_file = str(Path(d["file"]).resolve())
+    rel = _relpath(abs_file, roots)
+    advisories = d["advisories"]
+    n = len(advisories)
+    listed = "; ".join(f"{a['id']} ({a['severity']}): {a['summary'] or 'no summary'}"
+                       for a in advisories[:5])
+    more = f"; and {n - 5} more" if n > 5 else ""
+    note = f", {d['note']}" if d.get("note") else ""
+    description = (f"{d['name']} {d['version']} ({d['ecosystem']}{note}) has {n} known "
+                   f"vulnerabilit{'y' if n == 1 else 'ies'}: {listed}{more}.")
+    if d.get("fixed_in"):
+        fix = f"Upgrade {d['name']} to {d['fixed_in']} or later, which fixes all of them."
+    else:
+        fix = (f"No released version of {d['name']} fixes all of these yet; see the "
+               "advisories for workarounds, or replace the package.")
+    return {
+        "id": _finding_id(rel, "-", 0, f"dep:{d['ecosystem']}:{d['name']}"),
+        "source": "osv",
+        "file": rel,
+        "abs_file": abs_file,
+        "language": "",
+        "function": "",
+        "start_line": d["line"],
+        "end_line": d["line"],
+        "line": d["line"],
+        "severity": d["severity"],
+        "vuln_type": f"Vulnerable dependency: {d['name']}",
+        "owasp": "A06:2021 – Vulnerable and Outdated Components",
+        "description": description,
+        "fix": fix,
+        "patch": None,
+        "code": _read_snippet(abs_file, d["line"], context=2),
+        # The package, not its line or version: a mark survives an upgrade
+        # that is still vulnerable only if the reviewer marks it again.
+        "line_text": f"{d['name']}@{d['version']}",
+        # A known advisory, but whether this code reaches the vulnerable
+        # part of the package is not checked.
+        "confidence": LIKELY,
+        "corroborated_by": ["OSV"],
+        "verification": None,
+        "entry_point": False,
+        "rule": advisories[0]["id"],
+        "package": {"ecosystem": d["ecosystem"], "name": d["name"], "version": d["version"],
+                    "fixed_in": d.get("fixed_in"), "note": d.get("note") or ""},
+        "advisories": advisories,
     }
 
 

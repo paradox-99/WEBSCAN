@@ -6,6 +6,10 @@ finding with a severity, an OWASP Top 10 category, a plain-English explanation, 
 concrete fix, usually as a patch you can apply in one click. It runs on a cloud model or
 on a local one through [Ollama](https://ollama.com), so private code never leaves your machine.
 
+Alongside the model it runs [Semgrep](https://semgrep.dev) as a rule-based cross-check,
+looks for **hard-coded secrets** in code and config files, and checks lockfiles for
+**known-vulnerable dependencies** against [OSV](https://osv.dev).
+
 Unlike a pure signature scanner, it catches logic-level bugs that have no syntactic
 pattern: a login route that never checks the password, a JWT verified with the wrong
 algorithm, an object built straight from user input.
@@ -41,7 +45,7 @@ python cli.py scan . -o webscan.sarif -o report.pdf
 python cli.py scan . --fail-on medium -q          # CI gate: exit 1 on medium+
 python cli.py scan . --diff main                  # only code changed since main
 python cli.py scan . -o fixes.patch && git apply fixes.patch   # apply the suggested fixes
-python cli.py scan . --backend ollama             # local model, nothing sent anywhere
+python cli.py scan . --backend ollama --no-deps   # local model: no code sent anywhere
 python cli.py estimate src/                       # cost and time, no scan
 ```
 
@@ -52,7 +56,8 @@ python cli.py estimate src/                       # cost and time, no scan
 | `--fail-on high\|medium\|low\|none` | Exit 1 if any actionable finding is at least this severe (default `high`). |
 | `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence (also limits what goes into a `.patch`). |
 | `--backend gemini\|groq\|deepseek\|ollama`, `--model` | Pick the model for this run. |
-| `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Bandit/ESLint/PHPCS cross-check, or the cache. |
+| `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Semgrep/Bandit cross-check, or the cache. |
+| `--no-secrets`, `--no-deps` | Skip the hard-coded secrets check, or the vulnerable-dependency check. |
 | `--no-call-context` | Verify each finding without showing the model the functions it calls and is called from. |
 | `--include-tests` | Also scan test files, which are skipped by default (see below). |
 | `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
@@ -106,7 +111,8 @@ Add the key under **Settings → Secrets and variables → Actions**. A full exa
 | `diff-base` | `auto` | `auto`: pull requests scan only their changes, pushes scan everything. `none`: always everything. Or a branch, tag or commit. |
 | `fail-on` | `high` | Fail the job on findings at least this severe (`none` never fails). |
 | `min-confidence` | `uncertain` | Drop findings below this confidence. |
-| `verify` / `baselines` | `true` | Verification pass / Bandit cross-check. |
+| `verify` / `baselines` | `true` | Verification pass / Semgrep and Bandit cross-check. |
+| `secrets` / `dependencies` | `true` | Hard-coded secrets check / vulnerable-dependency check. |
 | `include-tests` | `false` | Also scan test files. |
 | `upload-sarif` | `true` | Upload to code scanning. |
 | `cache` | `true` | Keep model results between runs, so each run only pays for changed functions. |
@@ -195,10 +201,29 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    reports *every* distinct issue in a function, not just the worst one — a handler with
    both a SQL injection and a missing auth check yields two findings (duplicates are
    merged, and the count is capped per function).
-4. **Cross-check** — Bandit / ESLint / PHPCS run over the same files. A rule-based hit
-   corroborates the finding nearest to it in the same function. Issues *only* they
-   found are reported too, so nothing is lost.
-5. **Verify** — each finding goes back to the model with the specific claim and line
+4. **Cross-check** — Semgrep runs once over every file (all four languages), and Bandit
+   over Python. A rule-based hit corroborates the finding nearest to it in the same
+   function. Issues *only* they found are reported too, so nothing is lost: several rules on
+   one line make one finding, and a Semgrep rule's own confidence (low for its "audit" rules)
+   becomes the finding's. Without Semgrep, ESLint and PHPCS are used where installed.
+5. **Secrets** — source files and config files (`.env`, YAML, JSON, TOML, shell scripts,
+   Terraform, ...) are read for credentials. Token formats that identify themselves (AWS
+   `AKIA...`, GitHub `ghp_...`, Stripe `sk_live_...`, Slack, OpenAI, Anthropic, Groq,
+   private key headers, passwords in connection URLs, ...) are reported as *Confirmed*. A
+   long, random-looking string under a secret-like name (`apiKey = "..."`) is *Needs review*.
+   Placeholders (`your-api-key`, `${TOKEN}`, `changeme`) are skipped, and so is a `.env` that
+   git ignores, since that is where secrets belong. A password for a local development
+   database is reported as Low. The secret itself is never stored: every snippet and
+   report shows it masked (`AKIA…(20 chars)`).
+6. **Dependencies** — lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+   `composer.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`) and pinned `requirements*.txt`
+   are checked against [OSV](https://osv.dev), which merges the GitHub, PyPA and other
+   advisory databases. Each vulnerable package is one finding listing its advisories and the
+   lowest version that fixes all of them. It is *Likely*, not *Confirmed*: whether your code
+   reaches the vulnerable part of the package isn't checked. Only package names and versions
+   are sent to api.osv.dev, and answers are cached for a day. `package.json` and other
+   manifests that name version ranges are listed but not checked; commit the lockfile.
+7. **Verify** — each model finding goes back to the model with the specific claim and line
    and an instruction to argue the other side: is this actually reachable and
    exploitable? This is what separates real findings from noise. The model also sees
    **related code**: the project functions the flagged one calls (does `sanitize()`
@@ -209,7 +234,7 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    ambiguous names are left out rather than guessed. Up to 4 callees and 3 callers are
    shown, within `WEBSCAN_CALL_CONTEXT_CHARS`. A `--diff` scan still indexes the
    unchanged files, since changed code often calls into them.
-6. **Report** — results in the browser, plus PDF, JSON, SARIF and patch export.
+8. **Report** — results in the browser, plus PDF, JSON, SARIF and patch export.
 
 ### Confidence levels
 
@@ -292,6 +317,11 @@ isn't analysed half-read. Scans with Ollama have no request-per-minute limit and
 nothing. Smaller models miss more and flag more noise than the cloud ones, so keep
 verification on.
 
+Two other checks touch the network, though neither sends code. The dependency check
+sends package names and versions to api.osv.dev; turn it off with `--no-deps` (or the
+option in the UI) when even those are private. Semgrep downloads its rules; point
+`WEBSCAN_SEMGREP_CONFIG` at local rule files to avoid that.
+
 ### Tuning
 
 | Variable | Default | What it does |
@@ -303,6 +333,9 @@ verification on.
 | `WEBSCAN_MAX_FINDINGS_PER_FUNCTION` | `5` | Cap on findings kept per function (each one costs a verification call). |
 | `WEBSCAN_CALL_CONTEXT` | `1` | Show the verifier related code (functions called and calling). `0` turns it off. |
 | `WEBSCAN_CALL_CONTEXT_CHARS` | `6000` | Budget for that related code per verification, in characters (~1,700 tokens). |
+| `WEBSCAN_SECRETS` | `1` | Hard-coded secrets check. `0` turns it off. |
+| `WEBSCAN_DEPS` | `1` | Vulnerable-dependency check (sends package names and versions to OSV). `0` turns it off. |
+| `WEBSCAN_SEMGREP_CONFIG` | `p/default,p/php` | Semgrep rules: registry packs or local rule files, comma-separated. |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
 | `WEBSCAN_PORT` | `5000` | Server port. |
 | `WEBSCAN_DB` | `webscan_history.db` | SQLite file holding scan history. |
@@ -393,19 +426,27 @@ scan is near-instant and free. Clear it from the UI, or delete `.webscan_cache/`
 
 ---
 
-## Optional: the rule-based cross-check
+## The rule-based cross-check
 
-The cross-check works with whatever is installed and degrades gracefully — if a tool
-is missing you get a note, not a failure.
+Semgrep and Bandit come with `pip install -r requirements.txt`. Semgrep fetches its rules
+from the Semgrep registry when a scan starts (rules only; no code is sent, and metrics
+are off). Choose other rules with `WEBSCAN_SEMGREP_CONFIG`, comma-separated registry
+packs or local rule files (default `p/default,p/php`). Offline, or with
+`WEBSCAN_SEMGREP_CONFIG` pointing at rules that can't be loaded, you get a note and the
+scan carries on.
+
+Without Semgrep, JavaScript and TypeScript fall back to ESLint and PHP to PHPCS, if
+they are installed:
 
 ```bash
-pip install bandit                                    # Python
 npm install -g eslint eslint-plugin-security          # JavaScript
 npm install -g @typescript-eslint/parser typescript   # + TypeScript
 composer global require pheromone/phpcs-security-audit # PHP (needs php-xml)
 ```
 
-Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php`.
+Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php`. The
+secrets check also reads config files, and the dependency check reads lockfiles. Uploads
+accept both kinds.
 
 ---
 
@@ -443,7 +484,9 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |
+| `core/secrets.py` | Hard-coded secrets in source and config files |
+| `core/deps.py` | Lockfile parsing and OSV lookups |
 | `core/chunk_select.py`, `core/js_top_level.py` | Which functions and top-level code get a model call |
-| `tools/` | Bandit / ESLint / PHPCS wrappers |
+| `tools/` | Semgrep, Bandit, ESLint and PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
 | `report/formats.py` | SARIF, Markdown and terminal output |

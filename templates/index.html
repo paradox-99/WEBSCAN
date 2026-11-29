@@ -160,6 +160,9 @@
   .patch-state{font-size:.8rem}
   .patch-state.ok{color:var(--ok)} .patch-state.bad{color:var(--high)}
   .related{font-size:.78rem;color:var(--muted);margin-top:6px}
+  ul.adv{list-style:none;font-size:.82rem;display:flex;flex-direction:column;gap:5px}
+  ul.adv a{font-family:ui-monospace,monospace;font-size:.78rem;color:var(--acc)}
+  ul.adv .b{margin:0 3px}
   .related code{font-size:.76rem}
   .owasp{display:inline-block;font-size:.74rem;color:var(--muted);
          font-family:ui-monospace,monospace}
@@ -288,7 +291,17 @@
     </div>
     <div class="opt">
       <input type="checkbox" id="baselines" checked>
-      <label for="baselines">Cross-check with Bandit/ESLint/PHPCS</label>
+      <label for="baselines">Cross-check with Semgrep/Bandit</label>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="check-secrets" checked>
+      <label for="check-secrets">Find hard-coded secrets</label>
+      <span class="hint">source, .env, YAML, JSON…</span>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="check-deps" checked>
+      <label for="check-deps">Check dependencies</label>
+      <span class="hint">lockfile package names and versions go to osv.dev</span>
     </div>
     <div class="opt">
       <input type="checkbox" id="use-cache" checked>
@@ -423,7 +436,8 @@ const CONF_LABEL = {confirmed:'Confirmed', likely:'Likely', uncertain:'Needs rev
                     dismissed:'Dismissed'};
 const PHASE_HINT = {
   collecting:'finding source files', chunking:'splitting into functions',
-  baselines:'running rule-based scanners', analyzing:'asking the model about each function',
+  baselines:'running rule-based scanners', secrets:'looking for hard-coded secrets',
+  dependencies:'checking dependencies against OSV', analyzing:'asking the model about each function',
   verifying:'re-checking each finding for exploitability', done:'complete'
 };
 
@@ -505,6 +519,8 @@ function scanOptions(fd, backend){
   fd.append('baselines',$('baselines').checked);
   fd.append('cache',    $('use-cache').checked);
   fd.append('tests',    $('include-tests').checked);
+  fd.append('secrets',  $('check-secrets').checked);
+  fd.append('deps',     $('check-deps').checked);
   fd.append('backend',  backend || $('backend').value);
   fd.append('concurrency', $('concurrency').value);
   return fd;
@@ -958,6 +974,8 @@ function render(){
       ${m.scope.functions_selected} of ${m.scope.functions_in_changed_files} functions in
       ${m.scope.files_changed} changed file(s)</span>` : ''}
     ${st.suppressed ? `<span>${st.suppressed} marked false positive</span>` : ''}
+    ${m.secrets ? `<span>secrets: ${m.secrets.files} file(s) read</span>` : ''}
+    ${m.deps && !m.deps.error ? `<span>${m.deps.packages} dependencies in ${m.deps.manifests} lockfile(s) checked</span>` : ''}
   `;
 
   renderProblems();
@@ -983,6 +1001,15 @@ function renderProblems(){
   if (p.parse_errors && p.parse_errors.length){
     out.push(`<div class="note note-warn"><b>${p.parse_errors.length} file(s) could not be parsed</b><ul>${
       p.parse_errors.slice(0,5).map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);
+  }
+  if (p.deps_error){
+    out.push(`<div class="note note-warn"><b>Dependencies were not checked</b> — ${esc(p.deps_error)}</div>`);
+  }
+  const unpinned = ((data.meta || {}).deps || {}).unpinned || [];
+  if (unpinned.length){
+    out.push(`<div class="note note-warn"><b>${unpinned.length} manifest(s) without a lockfile</b> name version
+      ranges, not versions, so they were not checked: ${esc(unpinned.slice(0,5).join(', '))}.
+      Include the lockfile to check them.</div>`);
   }
   if (data.rejected && data.rejected.length){
     out.push(`<div class="note note-warn"><b>Skipped unsupported uploads:</b> ${
@@ -1137,7 +1164,8 @@ function card(f){
       ${fpSec && sup ? fpSec : ''}
       ${diffSec}
       ${f.owasp ? `<div class="sec"><span class="owasp">${esc(f.owasp)}</span></div>` : ''}
-      ${f.description ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
+      ${f.description && !(f.advisories && f.advisories.length) ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
+      ${advisorySec(f)}
       ${ver.attack_scenario ? `<div class="sec"><h4>Attack</h4><p>${esc(ver.attack_scenario)}</p></div>` : ''}
       ${ver.reason ? `<div class="sec"><h4>Verification (${esc(ver.confidence||'')} confidence)</h4>
         <div class="verbox">${esc(ver.reason)}${relatedNote(ver.related)}</div></div>` : ''}
@@ -1148,6 +1176,18 @@ function card(f){
       ${fpSec && !sup ? fpSec : ''}
     </div>
   </div>`;
+}
+
+// A vulnerable dependency: its package and each advisory, linked to OSV.
+function advisorySec(f){
+  if (!f.advisories || !f.advisories.length) return '';
+  const p = f.package || {};
+  const rows = f.advisories.map(a=> `<li><a href="${esc(String(a.url).replace(/"/g, '%22'))}" target="_blank" rel="noopener">${esc(a.id)}</a>
+      <span class="b b-${esc(a.severity)}">${esc(a.severity)}</span>
+      ${a.aliases && a.aliases.length ? `<span class="hint">${esc(a.aliases.join(', '))}</span>` : ''}
+      ${esc(a.summary || '')}${a.fixed ? ` <span class="hint">fixed in ${esc(a.fixed)}</span>` : ''}</li>`).join('');
+  return `<div class="sec"><h4>${esc(p.name)} ${esc(p.version)} · ${esc(p.ecosystem)}${p.note ? ' · ' + esc(p.note) : ''}</h4>
+    <ul class="adv">${rows}</ul></div>`;
 }
 
 // What the verifier was shown besides the flagged function.
