@@ -4,7 +4,9 @@ groq
 openai
 python-dotenv
 reportlab
-esprima
 tree-sitter
+tree-sitter-python
+tree-sitter-javascript
 tree-sitter-typescript
+tree-sitter-php
 bandit

@@ -4,8 +4,7 @@ Express apps are configured at the top level: `app.use(cors())`,
 `app.use(session({ secret: 'keyboard cat' }))`, `mongoose.connect(...)`, the
 route table with its middleware. Function chunks never see any of it. This
 builds the same numbered `<top-level>` chunk as for Python and PHP (see
-core.chunk_select), parsing with tree-sitter: the TSX grammar reads plain
-JavaScript and JSX too.
+core.chunk_select), parsing with tree-sitter (core.treesitter).
 
 A file gets the chunk only when its top level could matter: strings under
 secret-like names or shaped like credentials, booleans under security flags,
@@ -25,16 +24,7 @@ from core.chunk_select import (
     secret_name,
     top_level_chunk,
 )
-
-try:
-    import tree_sitter_typescript as _tst
-    from tree_sitter import Language, Parser
-
-    _LANG_TS = Language(_tst.language_typescript())
-    _LANG_TSX = Language(_tst.language_tsx())
-    AVAILABLE = True
-except ImportError:                                   # pragma: no cover
-    AVAILABLE = False
+from core.treesitter import parse
 
 _FUNCTION_TYPES = {
     "function_declaration", "generator_function_declaration", "function_expression",
@@ -247,10 +237,10 @@ def _function_ranges(node, spans, hidden):
         _function_ranges(child, spans, hidden)
 
 
-def build(source: str, filepath: str, tsx: bool = True) -> dict | None:
-    """The file's `<top-level>` chunk, or None if its top level is trivial."""
-    tree = Parser(_LANG_TSX if tsx else _LANG_TS).parse(source.encode("utf-8"))
-    root = tree.root_node
+def build(source: str, filepath: str, grammar: str = "javascript") -> dict | None:
+    """The file's `<top-level>` chunk, or None if its top level is trivial.
+    `grammar` is javascript, typescript or tsx."""
+    root = parse(source, grammar)
     if all(_trivial_stmt(s) for s in root.named_children):
         return None
     spans, hidden = [], []

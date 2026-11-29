@@ -13,7 +13,6 @@ short function is analysed unless
 
 Chunkers mark trivial bodies with ``trivial=True``; ``select`` removes the mark.
 """
-import ast
 import re
 
 MIN_LINES = 3
@@ -47,40 +46,6 @@ def is_trivial_body(body: str, language: str | None = None) -> bool:
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
     return bool(_TRIVIAL_EXPR.match(text))
-
-
-def _trivial_py_value(node) -> bool:
-    if node is None:
-        return True
-    if isinstance(node, ast.Constant):
-        return not isinstance(node.value, (str, bytes))
-    if isinstance(node, ast.Name):
-        return True
-    if isinstance(node, ast.Attribute):
-        return _trivial_py_value(node.value)
-    return False
-
-
-def _trivial_py_stmt(stmt) -> bool:
-    if isinstance(stmt, ast.Pass):
-        return True
-    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
-        return True  # docstring or `...`
-    if isinstance(stmt, ast.Return):
-        return _trivial_py_value(stmt.value)
-    if isinstance(stmt, ast.Raise):
-        exc = stmt.exc
-        if isinstance(exc, ast.Call):
-            if not all(isinstance(a, ast.Constant) for a in exc.args):
-                return False
-            exc = exc.func
-        return isinstance(exc, ast.Name) and exc.id == "NotImplementedError"
-    return False
-
-
-def is_trivial_py(node) -> bool:
-    """Trivial-body test for a Python ``FunctionDef``/``AsyncFunctionDef``."""
-    return all(_trivial_py_stmt(s) for s in node.body)
 
 
 def select(candidates: list[dict]) -> list[dict]:
@@ -205,18 +170,9 @@ def numbered_snippet(code: str, line: int | None, size: int = 24) -> str:
     return "\n".join(rows[lo:lo + size])
 
 
-# Python: is any top-level statement worth a model call?
-#
-# Most module-level code is imports and constants. A statement is worth a call
-# when it could carry a hardcoded secret, an insecure setting, or data that is
-# not a literal (a call fed with variables, string building, a loop):
-#
-#   secrets   a string under a secret-like name (SECRET_KEY = "...",
-#             config["DB_PASSWORD"] = ...) or a string that looks like a
-#             credential (a token, user:pass@ in a URL)
-#   settings  a boolean under a security-flag name (DEBUG = True, verify=False)
-#   data      a call whose arguments are not all literals, operators on
-#             anything but literals and names, loops, with-blocks, ...
+# What makes a top-level value worth a look, shared by the per-language
+# checks (core.py_chunker, core.js_top_level): secret-like names, strings
+# shaped like credentials, booleans under security-flag names.
 
 # Whole words of a name (`apiKey` -> api, key; `SECRET_KEY` -> secret, key),
 # so that `keywords` or `authProvider` do not count as secrets.
@@ -249,129 +205,6 @@ def secret_name(name: str) -> bool:
 _CREDENTIAL_LIKE = re.compile(
     r"://[^/\s:@]+:[^/\s@]+@"                                  # user:pass@host
     r"|^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_\-+/=.]{24,}$")       # token-shaped
-
-# Calls that only build typing helpers or loggers, whatever their arguments.
-_BENIGN_CALLS = {"getLogger", "TypeVar", "NewType", "ParamSpec", "TypeVarTuple",
-                 "namedtuple", "NamedTuple", "field"}
-
-
-def _call_name(node) -> str:
-    f = node.func
-    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
-
-
-def _target_name(node) -> str:
-    """`X`, `app.secret_key`, `app.config["SECRET_KEY"]` -> the name that says
-    what is being set."""
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    if isinstance(node, ast.Subscript):
-        key = node.slice
-        if isinstance(key, ast.Constant) and isinstance(key.value, str):
-            return key.value
-        return _target_name(node.value)
-    return ""
-
-
-def _plain_py(node, name: str = "") -> bool:
-    """Nothing to audit in this value, given the name it is assigned to."""
-    if node is None:
-        return True
-    if isinstance(node, ast.Constant):
-        v = node.value
-        if isinstance(v, bool):
-            return not _FLAG_NAME.search(name)
-        if isinstance(v, (str, bytes)):
-            text = v.decode("latin-1") if isinstance(v, bytes) else v
-            return not (secret_name(name) and text) and not _CREDENTIAL_LIKE.search(text)
-        return True
-    if isinstance(node, ast.Name):
-        return True
-    if isinstance(node, ast.Attribute):
-        return _plain_py(node.value)
-    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return all(_plain_py(e, name) for e in node.elts)
-    if isinstance(node, ast.Subscript):     # `os.environ["SECRET_KEY"]`
-        return _plain_py(node.value) and _plain_py(node.slice)
-    if isinstance(node, ast.Dict):
-        for k, v in zip(node.keys, node.values):
-            key = k.value if isinstance(k, ast.Constant) and isinstance(k.value, str) else name
-            if (k is not None and not _plain_py(k)) or not _plain_py(v, key):
-                return False
-        return True
-    if isinstance(node, ast.JoinedStr):
-        return all(_plain_py(v.value) if isinstance(v, ast.FormattedValue) else _plain_py(v, name)
-                   for v in node.values)
-    if isinstance(node, (ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.Compare)):
-        parts = ([node.left, node.right] if isinstance(node, ast.BinOp)
-                 else node.values if isinstance(node, ast.BoolOp)
-                 else [node.operand] if isinstance(node, ast.UnaryOp)
-                 else [node.left, *node.comparators])
-        return all(_plain_py(p, name) for p in parts)
-    if isinstance(node, ast.Call):
-        if _call_name(node) in _BENIGN_CALLS:
-            return True
-        # Literal arguments only: `re.compile(r"...")`, `Flask(__name__)`,
-        # `models.CharField(max_length=80)`. A variable could be tainted.
-        return (_plain_py(node.func)
-                and all(_literal_arg(a, name) for a in node.args)
-                and all(_literal_arg(k.value, k.arg or name) for k in node.keywords))
-    return False
-
-
-_CONSTANT_NAME = re.compile(r"_*[A-Z][A-Z0-9_]*")
-
-
-def _literal_arg(node, name: str) -> bool:
-    """A call argument with a fixed value: a literal, `__file__`, a
-    CONSTANT_NAME, `re.DOTALL`, or a call on those."""
-    if isinstance(node, ast.Name):
-        return node.id in ("__name__", "__file__") or bool(_CONSTANT_NAME.fullmatch(node.id))
-    if isinstance(node, ast.Attribute):
-        return bool(_CONSTANT_NAME.fullmatch(node.attr)) or _literal_arg(node.value, name)
-    if isinstance(node, ast.Subscript):     # `sys.argv[1]` may be anything
-        return False
-    if isinstance(node, (ast.BinOp, ast.BoolOp, ast.UnaryOp)):
-        parts = ([node.left, node.right] if isinstance(node, ast.BinOp)
-                 else node.values if isinstance(node, ast.BoolOp) else [node.operand])
-        return all(_literal_arg(p, name) for p in parts)
-    return _plain_py(node, name)
-
-
-def _trivial_top_stmt(stmt) -> bool:
-    if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass,
-                         ast.FunctionDef, ast.AsyncFunctionDef)):
-        return True
-    if isinstance(stmt, ast.Expr):
-        v = stmt.value
-        if isinstance(v, ast.Constant):
-            return True                     # docstring, `...`
-        # `main()`, `sys.path.insert(0, BASE)`; not `app.run(debug=True)`
-        return isinstance(v, ast.Call) and _plain_py(v)
-    if isinstance(stmt, ast.ClassDef):
-        return all(_trivial_top_stmt(s) for s in stmt.body)
-    if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-        if all(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
-            return True
-        if not all(isinstance(t, (ast.Name, ast.Attribute, ast.Subscript, ast.Tuple))
-                   for t in targets):
-            return False
-        return all(_plain_py(stmt.value, _target_name(t)) for t in targets)
-    if isinstance(stmt, ast.If):
-        return all(_trivial_top_stmt(s) for s in stmt.body + stmt.orelse)
-    if isinstance(stmt, ast.Try):
-        body = stmt.body + stmt.orelse + stmt.finalbody
-        body += [s for h in stmt.handlers for s in h.body]
-        return all(_trivial_top_stmt(s) for s in body)
-    return False
-
-
-def py_top_level_is_trivial(tree) -> bool:
-    return all(_trivial_top_stmt(s) for s in tree.body)
-
 
 # PHP: line-based, after the functions' own lines are removed.
 

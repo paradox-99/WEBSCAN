@@ -163,8 +163,13 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
 
 ## How a scan works
 
-1. **Chunk** — each file is split into functions (Python `ast`, JavaScript `esprima`,
-   TypeScript `tree-sitter`, PHP regex + brace matching). One- and two-line functions are
+1. **Chunk** — each file is split into functions with [tree-sitter](https://tree-sitter.github.io),
+   one parser for every language. It is error tolerant: a file with a syntax error, or
+   syntax newer than the Python running WEBSCAN, still yields every function it can read.
+   Methods are named `Class.method` in JavaScript and TypeScript, and callbacks are named
+   after what holds them (`const login = asyncHandler(...)`, `POST /login`). PHP closures
+   registered as routes (`$app->get('/users', function ...)`, `Route::post(...)`) are
+   chunks of their own, marked as request handlers. One- and two-line functions are
    analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
    already inside a larger function. TypeScript files holding only types, and `.d.ts`
    stubs, are skipped. So are **test files** unless you ask for them ("Include test files",
@@ -436,6 +441,7 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
 | `core/estimate.py` | Pre-scan cost and time estimate |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
+| `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |
 | `core/chunk_select.py`, `core/js_top_level.py` | Which functions and top-level code get a model call |
 | `tools/` | Bandit / ESLint / PHPCS wrappers |

@@ -1,9 +1,8 @@
-"""TypeScript / TSX chunker built on tree-sitter.
+"""JavaScript and TypeScript chunker built on tree-sitter (core.treesitter).
 
-esprima only understands plain JavaScript, so type annotations, generics,
-interfaces and decorators make it fail on almost every real .ts file.
-tree-sitter parses TypeScript natively and is error-tolerant, so a file with a
-syntax error still yields every function it can recognise.
+The same walker reads both: JavaScript (and JSX) with the JavaScript grammar,
+TypeScript with the TypeScript or TSX grammar. tree-sitter is error-tolerant,
+so a file with a syntax error still yields every function it can recognise.
 
 Besides plain functions this extracts class methods (named `Class.method`),
 arrow functions assigned to variables / class fields / object keys, and inline
@@ -20,16 +19,7 @@ from core.js_chunker import (
     _mark_registered_handlers,
     with_top_level,
 )
-
-try:
-    import tree_sitter_typescript as _tst
-    from tree_sitter import Language, Parser
-
-    _LANG_TS = Language(_tst.language_typescript())
-    _LANG_TSX = Language(_tst.language_tsx())
-    _TREE_SITTER = True
-except ImportError:                                   # pragma: no cover
-    _TREE_SITTER = False
+from core.treesitter import parse
 
 _FUNCTION_TYPES = {
     "function_declaration",
@@ -151,20 +141,34 @@ def _route_call_label(call) -> str | None:
 def _function_name(fn, class_name: str | None) -> tuple[str, bool]:
     """Return (display name, registered inline as a route callback)."""
     if fn.type == "method_definition":
-        name = _text(fn.child_by_field_name("name"))
-        return (f"{class_name}.{name}" if class_name else name), False
+        key = fn.child_by_field_name("name")
+        name = _text(key)
+        if key is not None and key.type == "string":
+            name = name[1:-1]                                 # 'get-user'() {}
+        # A shorthand method in an object literal (`{ get() {} }`) belongs
+        # to no class, even inside one.
+        in_class = fn.parent is not None and fn.parent.type == "class_body"
+        return (f"{class_name}.{name}" if class_name and in_class else name), False
 
     own = fn.child_by_field_name("name")
     if own is not None:
         return _text(own), False
 
     parent = fn.parent
+    # `(function () {...})` and `((req, res) => ...)`: the parentheses hold nothing.
+    while parent is not None and parent.type == "parenthesized_expression":
+        parent = parent.parent
     if parent is None:
         return "<anonymous>", False
-    if parent.type in ("variable_declarator", "public_field_definition", "pair"):
-        key = parent.child_by_field_name("name") or parent.child_by_field_name("key")
-        name = _text(key) or "<anonymous>"
-        if parent.type == "public_field_definition" and class_name:
+    if parent.type in ("variable_declarator", "public_field_definition", "field_definition",
+                       "pair"):
+        key = (parent.child_by_field_name("name") or parent.child_by_field_name("key")
+               or parent.child_by_field_name("property"))     # JS class field
+        name = _text(key)
+        if key is not None and key.type == "string":
+            name = name[1:-1]                                 # { 'get-user': ... }
+        name = name or "<anonymous>"
+        if parent.type in ("public_field_definition", "field_definition") and class_name:
             name = f"{class_name}.{name}"
         return name, False
     if parent.type == "assignment_expression":
@@ -192,9 +196,20 @@ def _class_context(class_node) -> str:
     return " ".join(_text(d) for d in decs)
 
 
+def _class_name(node) -> str:
+    """`class Foo {}`, or `const Foo = class {}`."""
+    own = _text(node.child_by_field_name("name"))
+    if own:
+        return own
+    parent = node.parent
+    if parent is not None and parent.type == "variable_declarator":
+        return _text(parent.child_by_field_name("name"))
+    return ""
+
+
 def _walk(node, lines, filepath, chunks, class_name=None, class_ctx=""):
     if node.type in _CLASS_TYPES:
-        class_name = _text(node.child_by_field_name("name")) or class_name
+        class_name = _class_name(node) or class_name
         class_ctx = _class_context(node)
 
     if node.type in _FUNCTION_TYPES and node.child_by_field_name("body") is not None:
@@ -243,27 +258,33 @@ def _is_type_only(root) -> bool:
     return True
 
 
-def _chunk_with_tree_sitter(source: str, filepath: str) -> tuple[list[dict], bool]:
+def grammar_for(filepath: str) -> str:
+    low = filepath.lower()
+    if low.endswith((".ts", ".mts", ".cts")):
+        return "typescript"
+    if low.endswith(".tsx"):
+        return "tsx"
+    return "javascript"                      # .js, .jsx, .mjs, .cjs: JSX included
+
+
+def chunk_with_tree_sitter(source: str, filepath: str,
+                           grammar: str | None = None) -> tuple[list[dict], bool]:
     """Return (chunks, file holds only type declarations)."""
-    lang = _LANG_TSX if filepath.lower().endswith(".tsx") else _LANG_TS
-    tree = Parser(lang).parse(source.encode("utf-8"))
+    root = parse(source, grammar or grammar_for(filepath))
     chunks: list[dict] = []
-    _walk(tree.root_node, source.splitlines(), filepath, chunks)
-    return chunks, (not chunks and _is_type_only(tree.root_node))
+    _walk(root, source.splitlines(), filepath, chunks)
+    return chunks, (not chunks and _is_type_only(root))
 
 
 def extract_chunks(filepath: str) -> list[dict]:
     source = Path(filepath).read_text(encoding="utf-8")
-
-    chunks: list[dict] = []
-    if _TREE_SITTER:
-        chunks, type_only = _chunk_with_tree_sitter(source, filepath)
-        if type_only:
-            return []
+    grammar = grammar_for(filepath)
+    chunks, type_only = chunk_with_tree_sitter(source, filepath, grammar)
+    if type_only:
+        return []
     if not chunks:
-        # tree-sitter missing, or nothing recognised — best-effort regex pass.
+        # Nothing recognised (badly broken code): best-effort regex pass.
         chunks = _chunk_with_regex(source, filepath)
     chunks = select(chunks)
     _mark_registered_handlers(source, chunks)
-    return with_top_level(chunks, source, filepath,
-                          tsx=filepath.lower().endswith(".tsx"))
+    return with_top_level(chunks, source, filepath, grammar)

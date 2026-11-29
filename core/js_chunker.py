@@ -1,26 +1,15 @@
+"""JavaScript chunker.
+
+Functions are found by the tree-sitter walker shared with TypeScript
+(core.ts_chunker), using the JavaScript grammar, which reads JSX too. This
+module keeps what both languages share: matching handlers registered by
+reference (`router.get('/x', handler)`), the regex fallback for code too
+broken to parse, and the top-level chunk.
+"""
 import re
 from pathlib import Path
 
 from core.chunk_select import is_trivial_body, select
-
-try:
-    import esprima
-    _ESPRIMA = True
-except ImportError:
-    _ESPRIMA = False
-
-
-def _lines_from_source(source: str) -> list[str]:
-    return source.splitlines()
-
-
-def _code_slice(lines: list[str], start: int, end: int) -> str:
-    return "\n".join(lines[start - 1 : end])
-
-
-def _is_route_handler(params: list) -> bool:
-    names = [p.get("name", "") if isinstance(p, dict) else "" for p in params]
-    return any(n in ("req", "res", "request", "response", "next") for n in names)
 
 
 # Catches handlers registered by reference — `router.get('/x', someHandler)` —
@@ -63,155 +52,6 @@ def _mark_registered_handlers(source: str, chunks: list[dict]) -> None:
             for c in targets:
                 c["is_route"] = True
                 c.setdefault("entry_kind", "route")
-
-
-def _esprima_trivial(node, source: str) -> bool:
-    body = node.get("body") or {}
-    rng = body.get("range")
-    if not rng:
-        return False
-    text = source[rng[0]:rng[1]]
-    if body.get("type") == "BlockStatement":
-        text = text[1:-1]
-    return is_trivial_body(text)
-
-
-# Same receivers and verbs as _REGISTER_PATTERN and the TypeScript chunker.
-_ROUTER_RECEIVER = re.compile(r"^(?:app|router|route|api|server)\w*$")
-_ROUTER_VERBS = {"get", "post", "put", "delete", "patch", "all", "use", "ws"}
-
-
-def _src(node, source: str) -> str:
-    """Source text of a node, on one line: it ends up in a chunk name."""
-    rng = (node or {}).get("range")
-    return " ".join(source[rng[0]:rng[1]].split()) if rng else ""
-
-
-def _key_name(key, computed: bool, source: str) -> str:
-    """Property / method key: `getUser`, `'get-user'`, `[Symbol.iterator]`."""
-    key = key or {}
-    if not computed and key.get("type") == "Identifier":
-        return key.get("name", "")
-    if key.get("type") == "Literal":
-        return str(key.get("value", ""))
-    text = _src(key, source)
-    return f"[{text}]" if text else ""
-
-
-def _route_call_label(call: dict, source: str) -> str | None:
-    """For `router.post('/login', ...)` return 'POST /login', else None."""
-    callee = call.get("callee") or {}
-    if callee.get("type") != "MemberExpression" or callee.get("computed"):
-        return None
-    receiver = (callee.get("object") or {}).get("name") or ""
-    verb = (callee.get("property") or {}).get("name") or ""
-    if not (_ROUTER_RECEIVER.match(receiver) and verb in _ROUTER_VERBS):
-        return None
-    args = call.get("arguments") or []
-    path = ""
-    if args and args[0].get("type") in ("Literal", "TemplateLiteral"):
-        path = _src(args[0], source).strip("'\"`")
-    return f"{verb.upper()} {path}".strip()
-
-
-def _function_name(fn: dict, ancestors: list[dict], source: str) -> tuple[str, bool]:
-    """Return (display name, registered inline as a route callback).
-
-    Arrow functions and function expressions have no name of their own, so
-    they take the name of what holds them, as in the TypeScript chunker."""
-    own = (fn.get("id") or {}).get("name")
-    if own:
-        return own, False
-    parent = ancestors[-1] if ancestors else {}
-    ptype = parent.get("type")
-
-    if ptype == "VariableDeclarator" and parent.get("init") is fn:
-        return (parent.get("id") or {}).get("name") or "<anonymous>", False
-    if ptype == "Property" and parent.get("value") is fn:
-        return _key_name(parent.get("key"), parent.get("computed"), source) or "<anonymous>", False
-    if ptype == "MethodDefinition":
-        method = _key_name(parent.get("key"), parent.get("computed"), source)
-        cls = next((a for a in reversed(ancestors)
-                    if a.get("type") in ("ClassDeclaration", "ClassExpression")), {})
-        cls_name = (cls.get("id") or {}).get("name")
-        if not cls_name and len(ancestors) > 3:
-            # `const Foo = class { ... }`: Class > ClassBody > MethodDefinition
-            holder = ancestors[-4]
-            if holder.get("type") == "VariableDeclarator":
-                cls_name = (holder.get("id") or {}).get("name")
-        name = f"{cls_name}.{method}" if cls_name and method else method
-        return name or "<anonymous>", False
-    if ptype == "AssignmentExpression" and parent.get("right") is fn:
-        # `exports.getUser = ...`, `module.exports.login = ...`
-        return _src(parent.get("left"), source) or "<anonymous>", False
-    if ptype in ("CallExpression", "NewExpression") and any(
-            a is fn for a in parent.get("arguments") or []):
-        label = _route_call_label(parent, source)
-        if label:
-            return label, True
-        # `const login = asyncHandler(async (req, res) => {...})`
-        holder = ancestors[-2] if len(ancestors) > 1 else {}
-        if holder.get("type") == "VariableDeclarator" and holder.get("init") is parent:
-            return (holder.get("id") or {}).get("name") or "<anonymous>", False
-    return "<anonymous>", False
-
-
-def _walk_esprima(node, lines: list[str], filepath: str, chunks: list[dict], source: str,
-                  ancestors: list[dict] | None = None):
-    if node is None:
-        return
-    if ancestors is None:
-        ancestors = []
-    if isinstance(node, dict):
-        ntype = node.get("type", "")
-        if ntype in ("FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"):
-            loc = node.get("loc")
-            if loc:
-                start = loc["start"]["line"]
-                end = loc["end"]["line"]
-                params = [
-                    p if isinstance(p, dict) else {}
-                    for p in node.get("params", [])
-                ]
-                param_names = []
-                for p in params:
-                    if p.get("type") == "Identifier":
-                        param_names.append({"name": p.get("name", "")})
-                name, inline_route = _function_name(node, ancestors, source)
-                is_route = inline_route or _is_route_handler(param_names)
-                chunk = {
-                    "name": name,
-                    "start_line": start,
-                    "end_line": end,
-                    "code": _code_slice(lines, start, end),
-                    "file": filepath,
-                    "is_route": is_route,
-                    "trivial": _esprima_trivial(node, source),
-                }
-                if is_route:
-                    chunk["entry_kind"] = "route"
-                chunks.append(chunk)
-        ancestors.append(node)
-        for v in node.values():
-            if isinstance(v, (dict, list)):
-                _walk_esprima(v, lines, filepath, chunks, source, ancestors)
-        ancestors.pop()
-    elif isinstance(node, list):
-        for item in node:
-            _walk_esprima(item, lines, filepath, chunks, source, ancestors)
-
-
-def _chunk_with_esprima(source: str, filepath: str) -> list[dict]:
-    lines = _lines_from_source(source)
-    chunks: list[dict] = []
-    for parse_fn in (esprima.parseScript, esprima.parseModule):
-        try:
-            tree = parse_fn(source, {"loc": True, "range": True, "tolerant": True})
-            _walk_esprima(tree.toDict(), lines, filepath, chunks, source)
-            return chunks
-        except Exception:
-            continue
-    return chunks
 
 
 def _chunk_with_regex(source: str, filepath: str) -> list[dict]:
@@ -275,48 +115,22 @@ def _regex_trivial(code: str) -> bool:
     return close > brace and is_trivial_body(code[brace + 1:close])
 
 
-_MODULE_CHUNK_MAX_LINES = 300
-
-
-def _module_chunk(source: str, filepath: str) -> dict:
-    """Whole-file chunk for files with no extractable functions (e.g. config
-    modules), so top-level / config-level vulnerabilities are still analyzed.
-    Capped to bound token usage on large files."""
-    lines = source.splitlines()
-    end = min(len(lines), _MODULE_CHUNK_MAX_LINES)
-    return {
-        "name": "<module>",
-        "start_line": 1,
-        "end_line": max(end, 1),
-        "code": "\n".join(lines[:end]),
-        "file": filepath,
-        "is_route": False,
-    }
-
-
 def extract_chunks(filepath: str) -> list[dict]:
+    from core.ts_chunker import chunk_with_tree_sitter   # it imports this module
     source = Path(filepath).read_text(encoding="utf-8")
-
-    chunks: list[dict] = []
-    if _ESPRIMA:
-        chunks = _chunk_with_esprima(source, filepath)
-    # esprima absent, failed to parse (e.g. optional chaining), or found nothing
+    chunks, _ = chunk_with_tree_sitter(source, filepath, "javascript")
     if not chunks:
+        # Nothing recognised (badly broken code): best-effort regex pass.
         chunks = _chunk_with_regex(source, filepath)
     chunks = select(chunks)
     _mark_registered_handlers(source, chunks)
-    return with_top_level(chunks, source, filepath)
+    return with_top_level(chunks, source, filepath, "javascript")
 
 
 def with_top_level(chunks: list[dict], source: str, filepath: str,
-                   tsx: bool = True) -> list[dict]:
+                   grammar: str = "javascript") -> list[dict]:
     """Add the file's top-level code (app setup, middleware, config) as one
-    more chunk. Without tree-sitter, fall back to analysing a function-less
-    file whole, as before top-level chunks existed."""
-    from core import js_top_level          # imports tree-sitter; lazy
-    if js_top_level.AVAILABLE:
-        top = js_top_level.build(source, filepath, tsx=tsx)
-        return chunks + [top] if top else chunks
-    if not chunks and source.strip():
-        return [_module_chunk(source, filepath)]
-    return chunks
+    more chunk, when it does anything worth a look."""
+    from core import js_top_level
+    top = js_top_level.build(source, filepath, grammar)
+    return chunks + [top] if top else chunks
