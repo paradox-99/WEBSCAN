@@ -138,7 +138,7 @@ runs:
         # Pull requests from forks don't receive secrets. Skip with a warning
         # rather than failing every outside contribution.
         key_var="$(echo "$IN_BACKEND" | tr '[:lower:]' '[:upper:]')_API_KEY"
-        if [ -z "${!key_var}" ]; then
+        if [ "$IN_BACKEND" != "ollama" ] && [ -z "${!key_var}" ]; then
           echo "::warning title=WEBSCAN skipped::No API key for '$IN_BACKEND' (set the ${IN_BACKEND}-api-key input; forked pull requests don't receive secrets)."
           echo "exit-code=skipped" >> "$GITHUB_OUTPUT"
           exit 0
