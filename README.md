@@ -3,7 +3,8 @@
 An LLM-powered vulnerability scanner for **Python, JavaScript, TypeScript, and PHP**. It reads
 source code function by function — no build step, no taint engine — and returns each
 finding with a severity, an OWASP Top 10 category, a plain-English explanation, and a
-concrete fix.
+concrete fix, usually as a patch you can apply in one click. It runs on a cloud model or
+on a local one through [Ollama](https://ollama.com), so private code never leaves your machine.
 
 Unlike a pure signature scanner, it catches logic-level bugs that have no syntactic
 pattern: a login route that never checks the password, a JWT verified with the wrong
@@ -20,6 +21,8 @@ pip install -r requirements.txt
 
 # 2. add at least one API key  (see Configuration)
 cp .env.example .env
+#    ...or skip the keys and run a local model instead:
+#    ollama pull qwen2.5-coder:7b   (then pick it in the Model dropdown)
 
 # 3. run
 python app.py          # → http://127.0.0.1:5000
@@ -37,17 +40,20 @@ python cli.py scan src/                           # text report in the terminal
 python cli.py scan . -o webscan.sarif -o report.pdf
 python cli.py scan . --fail-on medium -q          # CI gate: exit 1 on medium+
 python cli.py scan . --diff main                  # only code changed since main
+python cli.py scan . -o fixes.patch && git apply fixes.patch   # apply the suggested fixes
+python cli.py scan . --backend ollama             # local model, nothing sent anywhere
 python cli.py estimate src/                       # cost and time, no scan
 ```
 
 | Option | Meaning |
 |---|---|
-| `-o [FORMAT:]PATH` | Write a report; format from the extension (`.sarif` `.json` `.md` `.pdf` `.txt`) or explicit, e.g. `markdown:$GITHUB_STEP_SUMMARY`. Repeatable. |
-| `-f text\|json\|sarif\|markdown\|none` | What to print on stdout (default `text`; `-v` adds descriptions and fixes). |
+| `-o [FORMAT:]PATH` | Write a report; format from the extension (`.sarif` `.json` `.md` `.patch` `.pdf` `.txt`) or explicit, e.g. `markdown:$GITHUB_STEP_SUMMARY`. Repeatable. |
+| `-f text\|json\|sarif\|markdown\|patch\|none` | What to print on stdout (default `text`; `-v` adds descriptions, fixes and patches). `-f patch` prints only the patch, so it can be piped to `git apply`. |
 | `--fail-on high\|medium\|low\|none` | Exit 1 if any actionable finding is at least this severe (default `high`). |
-| `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence. |
-| `--backend`, `--model` | Pick the model for this run. |
+| `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence (also limits what goes into a `.patch`). |
+| `--backend gemini\|groq\|deepseek\|ollama`, `--model` | Pick the model for this run. |
 | `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Bandit/ESLint/PHPCS cross-check, or the cache. |
+| `--no-call-context` | Verify each finding without showing the model the functions it calls and is called from. |
 | `--include-tests` | Also scan test files, which are skipped by default (see below). |
 | `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
 | `--repo-root DIR` | SARIF paths are made relative to this (default: current directory). |
@@ -189,8 +195,16 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    found are reported too, so nothing is lost.
 5. **Verify** — each finding goes back to the model with the specific claim and line
    and an instruction to argue the other side: is this actually reachable and
-   exploitable? This is what separates real findings from noise.
-6. **Report** — results in the browser, plus PDF and JSON export.
+   exploitable? This is what separates real findings from noise. The model also sees
+   **related code**: the project functions the flagged one calls (does `sanitize()`
+   really sanitise?) and the places that call it (is `run(cmd)` ever given user input?),
+   so fewer findings end as "depends on code I can't see". Calls are matched by name —
+   `foo()` in the same file, `self.foo()` / `this.foo()` / `$this->foo()` in the same
+   class, `utils.foo()` in `utils.py`, `this.userService.find()` in `UserService` — and
+   ambiguous names are left out rather than guessed. Up to 4 callees and 3 callers are
+   shown, within `WEBSCAN_CALL_CONTEXT_CHARS`. A `--diff` scan still indexes the
+   unchanged files, since changed code often calls into them.
+6. **Report** — results in the browser, plus PDF, JSON, SARIF and patch export.
 
 ### Confidence levels
 
@@ -204,15 +218,36 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
 Dismissed findings are never deleted — the model is occasionally wrong in both
 directions, so they stay one filter-click away and can be included in the PDF.
 
+### Suggested patches
+
+Alongside the explanation of the fix, the model proposes the edit itself: lines copied
+from the function and the same lines rewritten. WEBSCAN finds those lines in the real
+file (tolerating indentation differences), and builds a unified diff from them. A
+suggestion that can't be placed inside the flagged function is dropped. The prose fix
+still stands.
+
+- **In the UI**, a finding with a patch shows the diff with **Copy patch** and
+  **Download .patch**. For scans of a folder on this machine there is also **Apply to
+  _file_**, which edits the file in place. It refuses if the code has changed since the
+  scan, and says so if the patch is already in. Uploaded files are deleted after their
+  scan, so for uploads, download the patch and `git apply` it in your checkout.
+- **On the command line**, `-o fixes.patch` writes every reported finding's patch as one
+  file, with paths relative to `--repo-root`, ready for `git apply`. Overlapping edits in
+  the same file keep only the most severe one.
+- **In SARIF**, patches are included as `fixes`. **In the PDF**, they appear under each
+  finding.
+
+Patches are model output. Review them like any other change, and re-scan afterwards.
+
 ---
 
 ## Configuration
 
-Copy `.env.example` to `.env` in the project root. Any **one** key is enough.
-`.env` is git-ignored, so your keys stay local.
+Copy `.env.example` to `.env` in the project root. Any **one** key is enough, or none
+if you use Ollama. `.env` is git-ignored, so your keys stay local.
 
 ```ini
-# pick the default backend: gemini | groq | deepseek
+# pick the default backend: gemini | groq | deepseek | ollama
 LLM_BACKEND=gemini
 
 GEMINI_API_KEY=...
@@ -227,6 +262,31 @@ DEEPSEEK_MODEL=deepseek-v4-pro       # highest recall, ~4x slower and pricier
 
 You can switch backends per scan from the **Model** dropdown without editing `.env`.
 
+### Local models (Ollama)
+
+With the `ollama` backend the code is sent to a model on your own machine, not to a
+cloud API. That makes it usable on private or work code. It needs no key:
+
+```bash
+ollama pull qwen2.5-coder:7b        # or any model you like; 14B+ finds noticeably more
+```
+
+```ini
+OLLAMA_MODEL=qwen2.5-coder:7b
+OLLAMA_URL=http://localhost:11434   # another machine on your network works too
+OLLAMA_NUM_CTX=16384                # context window per request, in tokens
+OLLAMA_TIMEOUT=600                  # seconds per request; local models are slow
+```
+
+The Model dropdown shows Ollama as available once its server answers and the model is
+pulled, and says what's missing otherwise. WEBSCAN talks to Ollama's own API, not its
+OpenAI-compatible one, because only the native API lets a request set the context window.
+Ollama's default is 2-4K tokens, and it would silently cut off longer functions. A
+function too large for `OLLAMA_NUM_CTX` fails with a message telling you to raise it. It
+isn't analysed half-read. Scans with Ollama have no request-per-minute limit and cost
+nothing. Smaller models miss more and flag more noise than the cloud ones, so keep
+verification on.
+
 ### Tuning
 
 | Variable | Default | What it does |
@@ -236,6 +296,8 @@ You can switch backends per scan from the **Model** dropdown without editing `.e
 | `WEBSCAN_CACHE_DAYS` | `30` | How long cached findings stay valid. |
 | `WEBSCAN_MAX_FILE_BYTES` | `200000` | Files larger than this are skipped. |
 | `WEBSCAN_MAX_FINDINGS_PER_FUNCTION` | `5` | Cap on findings kept per function (each one costs a verification call). |
+| `WEBSCAN_CALL_CONTEXT` | `1` | Show the verifier related code (functions called and calling). `0` turns it off. |
+| `WEBSCAN_CALL_CONTEXT_CHARS` | `6000` | Budget for that related code per verification, in characters (~1,700 tokens). |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
 | `WEBSCAN_PORT` | `5000` | Server port. |
 | `WEBSCAN_DB` | `webscan_history.db` | SQLite file holding scan history. |
@@ -344,8 +406,9 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 
 ## What it does not do
 
-- **No cross-function reasoning.** Each function is judged on its own, so a bug that
-  only exists across a call chain can be missed.
+- **Little cross-function reasoning.** Each function is analysed on its own. Only the
+  verification pass sees its direct callees and callers, matched by name, not by type or
+  import. A bug that only exists across a longer call chain can be missed.
 - **False positives still happen.** Verification cuts them substantially but does not
   eliminate them — treat *Needs review* as a lead, not a verdict.
 - **Not a replacement for a taint engine.** It is strongest on logic bugs that CodeQL
@@ -365,6 +428,8 @@ Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php
 | `core/scanner.py` | Scan orchestration: chunk → analyse → corroborate → verify |
 | `core/llm_analyzer.py` | Prompting, multi-backend dispatch, retry/backoff |
 | `core/verifier.py` | Second-pass exploitability confirmation |
+| `core/callgraph.py` | Name-based call index: related code for verification |
+| `core/patches.py` | Suggested edits → unified diffs, and applying them |
 | `core/cache.py`, `core/ratelimit.py` | Content-addressed cache, adaptive rate limiter |
 | `core/history.py` | SQLite scan history |
 | `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |

@@ -4,6 +4,8 @@
     python cli.py scan src/                       # text report
     python cli.py scan . -o webscan.sarif         # + SARIF for code scanning
     python cli.py scan . --fail-on medium         # CI gate
+    python cli.py scan . -o fixes.patch           # suggested fixes, for git apply
+    python cli.py scan . --backend ollama         # local model: no code leaves the machine
     python cli.py estimate src/                   # cost before scanning
 
 Exit codes (scan):
@@ -27,8 +29,9 @@ from core import __version__  # noqa: E402
 
 # Output formats, chosen by `-o FORMAT:PATH` or the file extension.
 _EXT_FORMAT = {".sarif": "sarif", ".json": "json", ".md": "markdown",
-               ".markdown": "markdown", ".pdf": "pdf", ".txt": "text"}
-FORMATS = ("text", "json", "sarif", "markdown", "pdf")
+               ".markdown": "markdown", ".pdf": "pdf", ".txt": "text",
+               ".patch": "patch", ".diff": "patch"}
+FORMATS = ("text", "json", "sarif", "markdown", "patch", "pdf")
 
 
 def _parse_output(spec: str) -> tuple[str, str]:
@@ -38,7 +41,7 @@ def _parse_output(spec: str) -> tuple[str, str]:
     ext = Path(spec).suffix.lower()
     if ext not in _EXT_FORMAT:
         raise argparse.ArgumentTypeError(
-            f"can't tell the format of {spec!r}: use a .sarif/.json/.md/.pdf/.txt "
+            f"can't tell the format of {spec!r}: use a .sarif/.json/.md/.patch/.pdf/.txt "
             f"extension or FORMAT:PATH, e.g. markdown:$GITHUB_STEP_SUMMARY")
     return _EXT_FORMAT[ext], spec
 
@@ -104,6 +107,8 @@ def cmd_scan(args) -> int:
     opts = ScanOptions(verify=not args.no_verify, baselines=not args.no_baselines,
                        use_cache=not args.no_cache, backend=args.backend, model=args.model,
                        diff_base=args.diff, include_tests=args.include_tests)
+    if args.no_call_context:
+        opts.call_context = False
     if args.concurrency:
         opts.concurrency = args.concurrency
     if args.rpm:
@@ -162,6 +167,8 @@ def cmd_scan(args) -> int:
             return json.dumps(formats.to_sarif(result, sarif_findings, args.repo_root), indent=2)
         if fmt == "markdown":
             return formats.to_markdown(result, findings, args.fail_on, repo_root=args.repo_root)
+        if fmt == "patch":
+            return formats.to_patch(findings, args.repo_root)
         raise ValueError(fmt)
 
     for fmt, path in args.output or []:
@@ -181,6 +188,8 @@ def cmd_scan(args) -> int:
     if args.format == "text":
         sys.stdout.write(formats.to_text(result, findings, color=_color(args),
                                          verbose=args.verbose, root=args.repo_root))
+    elif args.format == "patch":
+        sys.stdout.write(render("patch"))   # exactly the patch: pipe it to git apply
     elif args.format != "none":
         sys.stdout.write(render(args.format))
         sys.stdout.write("\n")
@@ -283,16 +292,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("scan", help="scan code and report findings")
     common(s)
-    s.add_argument("--backend", choices=("gemini", "groq", "deepseek"),
-                   help="model provider (default: LLM_BACKEND from .env)")
+    s.add_argument("--backend", choices=("gemini", "groq", "deepseek", "ollama"),
+                   help="model provider (default: LLM_BACKEND from .env); ollama runs "
+                        "a local model, so no code leaves this machine")
     s.add_argument("--model", help="model name override")
     s.add_argument("--no-baselines", action="store_true",
                    help="skip the Bandit/ESLint/PHPCS cross-check")
+    s.add_argument("--no-call-context", action="store_true",
+                   help="verify each finding without showing the model the project "
+                        "functions it calls and is called from")
     s.add_argument("-f", "--format", choices=FORMATS[:-1] + ("none",), default="text",
                    help="what to print on stdout (default: text)")
     s.add_argument("-o", "--output", action="append", type=_parse_output, metavar="[FORMAT:]PATH",
                    help="also write a report; format from the extension "
-                        "(.sarif .json .md .pdf .txt) or FORMAT:PATH. Repeatable.")
+                        "(.sarif .json .md .patch .pdf .txt) or FORMAT:PATH. Repeatable.")
     s.add_argument("--fail-on", choices=("high", "medium", "low", "none"), default="high",
                    help="exit 1 if any finding is at least this severe (default: high)")
     s.add_argument("--min-confidence", choices=("confirmed", "likely", "uncertain"),

@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, diff, suppress, verifier
+from core import cache, callgraph, diff, patches, suppress, verifier
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import (
@@ -57,6 +57,10 @@ class ScanOptions:
     diff_base: str | None = None
     # Test files (core.paths.is_test_path) are skipped unless this is set.
     include_tests: bool = False
+    # Show the verifier the project functions a flagged function calls and
+    # the ones that call it (core.callgraph). Budget in characters; 0 = off.
+    call_context: bool = os.getenv("WEBSCAN_CALL_CONTEXT", "1").lower() not in ("0", "false", "no")
+    call_context_chars: int = int(os.getenv("WEBSCAN_CALL_CONTEXT_CHARS", "6000"))
 
 
 @dataclass
@@ -158,7 +162,7 @@ def _chunk_touches(chunk: dict, changed) -> bool:
 
 
 def gather(paths: list[str], on_file=None, only: dict | None = None,
-           include_tests: bool = False) -> dict:
+           include_tests: bool = False, index_all: bool = False) -> dict:
     """Collect the supported source files under `paths` and split them into
     function chunks — everything a scan does before calling a model. Shared
     with the cost estimator so both see exactly the same functions.
@@ -168,7 +172,12 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
 
     `only` (from core.diff.changed_lines) restricts the scan to changed code:
     files not in it are skipped, and of the rest only functions overlapping a
-    changed line are kept."""
+    changed line are kept.
+
+    `all_chunks` in the result holds every function in the chunked files,
+    selected or not (the call index for verification). With `index_all`, a
+    diff scan also chunks the unchanged files for it: a changed function may
+    call into code that did not change."""
     roots: list[Path] = []
     source_files: list[Path] = []
     skipped_total = tests_skipped = 0
@@ -184,10 +193,13 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
     source_files = [f for f in source_files
                     if not (str(f) in seen or seen.add(str(f)))]
     files_in_scope = len(source_files)
+    unchanged: list[Path] = []
     if only is not None:
+        unchanged = [f for f in source_files if str(f.resolve()) not in only]
         source_files = [f for f in source_files if str(f.resolve()) in only]
 
     chunks: list[dict] = []
+    all_chunks: list[dict] = []
     functions_in_changed_files = 0
     file_langs: dict[str, str] = {}
     parse_errors: list[str] = []
@@ -202,16 +214,28 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
             extract = get_chunker(language)
             for c in extract(str(path)):
                 functions_in_changed_files += 1
+                c["language"] = language
+                all_chunks.append(c)
                 if only is not None and not _chunk_touches(c, changed):
                     continue
-                c["language"] = language
                 chunks.append(c)
         except Exception as exc:
             parse_errors.append(f"{rel}: {exc}")
 
+    if index_all:
+        for path in unchanged:
+            language = EXT_MAP[path.suffix.lower()]
+            try:
+                for c in get_chunker(language)(str(path)):
+                    c["language"] = language
+                    all_chunks.append(c)
+            except Exception:                  # not scanned: no parse error to report
+                pass
+
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
             "tests_skipped": tests_skipped,
-            "chunks": chunks, "file_langs": file_langs, "parse_errors": parse_errors,
+            "chunks": chunks, "all_chunks": all_chunks,
+            "file_langs": file_langs, "parse_errors": parse_errors,
             "files_in_scope": files_in_scope,
             "functions_in_changed_files": functions_in_changed_files}
 
@@ -222,7 +246,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     opts = opts or ScanOptions()
     state = state or ScanState()
     backend, model = resolve_backend(opts.backend, opts.model)
-    limiter = RateLimiter(opts.rpm)
+    # A local model has no request quota; its own queue is the limit.
+    limiter = None if backend == "ollama" else RateLimiter(opts.rpm)
     started = time.time()
 
     def check_cancel():
@@ -241,7 +266,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         changes = diff.changed_lines(paths, opts.diff_base)   # DiffError -> caller
     only = changes["lines"] if changes else None
 
-    g = gather(paths, on_file, only, opts.include_tests)
+    want_context = opts.verify and opts.call_context and opts.call_context_chars > 0
+    g = gather(paths, on_file, only, opts.include_tests, index_all=want_context)
     roots, source_files, skipped_total = g["roots"], g["source_files"], g["skipped"]
     # Recorded in every result, so a comparison can tell "test findings
     # gone" apart from "tests not scanned".
@@ -429,28 +455,45 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         state.phase = "verifying"
         state.done, state.total = 0, len(to_verify)
 
+        graph = None
+        chunk_of: dict[tuple, dict] = {}
+        if want_context:
+            graph = callgraph.CallGraph(g["all_chunks"])
+            chunk_of = {(str(Path(c["file"]).resolve()), c["name"], c["start_line"]): c
+                        for c in chunks}
+
+        def related(f: dict) -> tuple[str, list[dict]]:
+            chunk = chunk_of.get((f["abs_file"], f["function"], f["start_line"]))
+            if chunk is None:
+                return "", []
+            return callgraph.context_for(graph, chunk, f["line"],
+                                         lambda p: _relpath(p, roots),
+                                         opts.call_context_chars)
+
         def verify_one(f: dict):
             nonlocal cache_hits
             if state.cancelled.is_set():
                 return
+            context, used = related(f)
             # Keyed per claim: one function can now carry several findings.
+            # The related code is part of the prompt, so it is part of the key.
             vkey = cache.key_for(
-                f"{f['code']}\n--\n{f.get('vuln_type')}\n{f['line'] - f['start_line']}",
-                model, "verify")
+                f"{f['code']}\n--\n{f.get('vuln_type')}\n{f['line'] - f['start_line']}"
+                f"\n--\n{context}", model, "verify")
             if opts.use_cache:
                 hit = cache.get(vkey)
                 if hit is not None:
                     with lock:
                         cache_hits += 1
-                    verifier.apply_verdict(f, hit, bool(f["corroborated_by"]))
+                    verifier.apply_verdict(f, hit, bool(f["corroborated_by"]), used)
                     return
             verdict, in_tok, out_tok = verifier.verify_finding(
-                f, f["code"], f["language"], backend, model, limiter)
+                f, f["code"], f["language"], backend, model, limiter, context)
             record("verify", in_tok, out_tok,
-                   len(verifier.build_prompt(f, f["code"], f["language"])))
+                   len(verifier.build_prompt(f, f["code"], f["language"], context)))
             if opts.use_cache and verdict.get("exploitable") is not None:
                 cache.put(vkey, verdict)
-            verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]))
+            verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]), used)
 
         with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
             futures = {pool.submit(verify_one, f): f for f in to_verify}
@@ -497,6 +540,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 "owasp": "",
                 "description": b["message"],
                 "fix": "",
+                "patch": None,
                 "code": _read_snippet(abs_file, b["line"]),
                 # Lets a false-positive mark follow this line if it moves.
                 "line_text": _read_snippet(abs_file, b["line"], context=0).strip(),
@@ -528,6 +572,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "backend": backend,
             "model": model,
             "verified": opts.verify,
+            "call_context": want_context,
             "baselines": opts.baselines,
             "files_scanned": len(source_files),
             "files_skipped": skipped_total,
@@ -562,6 +607,10 @@ def _build_finding(result: dict, chunk: dict, roots: list[Path]) -> dict:
     line = result.get("line_number")
     if not isinstance(line, int) or not (chunk["start_line"] <= line <= chunk["end_line"]):
         line = chunk["start_line"]
+    # Built against the file as it is now (uploads are still on disk here).
+    patch = patches.build(result.get("patch"), chunk["file"], rel, chunk["start_line"],
+                          chunk["end_line"], near=line,
+                          numbered=chunk.get("kind") == "top-level")
     return {
         "id": _finding_id(rel, chunk["name"], chunk["start_line"],
                           f"{result.get('vuln_type')}:{line}"),
@@ -578,6 +627,7 @@ def _build_finding(result: dict, chunk: dict, roots: list[Path]) -> dict:
         "owasp": result.get("owasp_category") or "",
         "description": result.get("description") or "",
         "fix": result.get("fix") or "",
+        "patch": patch,
         "code": chunk["code"],
         "confidence": UNCERTAIN,
         "corroborated_by": [],

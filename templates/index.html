@@ -149,6 +149,18 @@
           font-size:.82rem}
   pre.code{background:#1e2733;color:#e6edf3;padding:11px 13px;border-radius:6px;
            font-size:.76rem;overflow-x:auto;max-height:340px;line-height:1.55}
+  pre.diff{background:#1e2733;color:#c9d4df;padding:9px 0;border-radius:6px;
+           font-size:.76rem;overflow-x:auto;max-height:340px;line-height:1.5}
+  pre.diff span{display:block;padding:0 13px;white-space:pre}
+  pre.diff .add{background:#1f3b2c;color:#b6f0c8}
+  pre.diff .del{background:#4a2427;color:#ffc9c6}
+  pre.diff .hunk{color:#7fa7d6}
+  .patch-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:7px}
+  .patch-actions .btn{padding:5px 12px;font-size:.78rem;font-weight:500}
+  .patch-state{font-size:.8rem}
+  .patch-state.ok{color:var(--ok)} .patch-state.bad{color:var(--high)}
+  .related{font-size:.78rem;color:var(--muted);margin-top:6px}
+  .related code{font-size:.76rem}
   .owasp{display:inline-block;font-size:.74rem;color:var(--muted);
          font-family:ui-monospace,monospace}
 
@@ -423,7 +435,8 @@ fetch('/api/config').then(r=>r.json()).then(cfg=>{
   cfg.backends.forEach(b=>{
     const o = document.createElement('option');
     o.value = b.backend;
-    o.textContent = b.model + (b.configured ? '' : ' — no API key');
+    o.textContent = b.model + (b.local ? ' (local)' : '') +
+                    (b.configured ? '' : ` — ${b.reason || 'no API key'}`);
     o.disabled = !b.configured;
     if (b.default && b.configured) o.selected = true;
     sel.appendChild(o);
@@ -577,7 +590,7 @@ function renderEstimate(){
   $('est-go').disabled = !e.backends.length;
   $('estimate').style.display = 'block';
   if (!e.backends.length){
-    $('est-rows').innerHTML = '<tr><td colspan="6" class="hint">No model has an API key configured — add one to .env.</td></tr>';
+    $('est-rows').innerHTML = '<tr><td colspan="6" class="hint">No model is available — add an API key to .env, or start Ollama for a local model.</td></tr>';
     $('est-notes').innerHTML = '';
     return;
   }
@@ -586,7 +599,8 @@ function renderEstimate(){
     const rough = b.calibrated_from ? `from your last ${b.calibrated_from} scan${b.calibrated_from===1?'':'s'}`
                                     : '<span class="rough">rough</span> no past scans with this model';
     const usd = n=> '$' + Number(n).toFixed(2);
-    const price = b.price ? `${usd(b.price.input)} / ${usd(b.price.output)} per 1M tokens · ${esc(b.price.source)}`
+    const price = b.backend === 'ollama' ? 'runs on this machine — no code is sent anywhere'
+                : b.price ? `${usd(b.price.input)} / ${usd(b.price.output)} per 1M tokens · ${esc(b.price.source)}`
                           : `no price known — set WEBSCAN_PRICE_${esc(b.backend.toUpperCase())}`;
     return `<tr class="pick ${b.backend === estPick ? 'sel' : ''}" data-backend="${esc(b.backend)}">
       <td><input type="radio" name="est-pick" ${b.backend === estPick ? 'checked' : ''}></td>
@@ -1126,14 +1140,82 @@ function card(f){
       ${f.description ? `<div class="sec"><h4>What is wrong</h4><p>${esc(f.description)}</p></div>` : ''}
       ${ver.attack_scenario ? `<div class="sec"><h4>Attack</h4><p>${esc(ver.attack_scenario)}</p></div>` : ''}
       ${ver.reason ? `<div class="sec"><h4>Verification (${esc(ver.confidence||'')} confidence)</h4>
-        <div class="verbox">${esc(ver.reason)}</div></div>` : ''}
+        <div class="verbox">${esc(ver.reason)}${relatedNote(ver.related)}</div></div>` : ''}
       ${origSev}
       ${f.fix ? `<div class="sec"><h4>Suggested fix</h4><div class="fixbox">${esc(f.fix)}</div></div>` : ''}
+      ${patchSec(f)}
       ${f.code ? `<div class="sec"><h4>Code</h4><pre class="code">${esc(f.code)}</pre></div>` : ''}
       ${fpSec && !sup ? fpSec : ''}
     </div>
   </div>`;
 }
+
+// What the verifier was shown besides the flagged function.
+function relatedNote(rel){
+  if (!rel || !rel.length) return '';
+  const fmt = r=> `<code>${esc(r.function === '<top-level>' ? 'top-level code' : r.function + '()')}</code> ${esc(r.file)}:${r.line}`;
+  const calls = rel.filter(r=> r.role === 'callee').map(fmt);
+  const callers = rel.filter(r=> r.role === 'caller').map(fmt);
+  return `<div class="related">Checked together with ${[
+    calls.length ? `what it calls: ${calls.join(', ')}` : '',
+    callers.length ? `where it is called: ${callers.join(', ')}` : '',
+  ].filter(Boolean).join('; ')}</div>`;
+}
+
+// Suggested patch: the diff, plus copy / download, and apply when the scan
+// was of a folder on this machine (uploads are gone once the scan ends).
+function patchSec(f){
+  const p = f.patch;
+  if (!p || !p.diff || f.diff === 'fixed') return '';
+  const lines = p.diff.split('\n').filter((ln, i, a)=> !(i === a.length - 1 && ln === ''))
+    .filter(ln=> !ln.startsWith('--- ') && !ln.startsWith('+++ '))
+    .map(ln=> `<span class="${ln.startsWith('@@') ? 'hunk' : ln.startsWith('+') ? 'add'
+                               : ln.startsWith('-') ? 'del' : ''}">${esc(ln) || ' '}</span>`).join('');
+  const scanOf = f.scan_id || jobId;
+  const canApply = data.patchable && scanOf === jobId;
+  return `<div class="sec"><h4>Patch</h4><pre class="diff">${lines}</pre>
+    <div class="patch-actions" data-patch="${esc(f.id)}">
+      ${canApply ? `<button class="btn btn-primary" data-patch-apply>Apply to ${esc(f.file)}</button>` : ''}
+      <button class="btn btn-ghost" data-patch-copy>Copy patch</button>
+      <button class="btn btn-ghost" data-patch-dl>Download .patch</button>
+      <span class="patch-state"></span>
+      ${canApply ? '' : '<span class="hint">apply with <code>git apply</code> from the scanned folder</span>'}
+    </div></div>`;
+}
+
+$('finding-list').addEventListener('click', async e=>{
+  const box = e.target.closest('[data-patch]');
+  if (!box) return;
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  e.stopPropagation();
+  const f = items().find(x=> x.id === box.dataset.patch);
+  if (!f || !f.patch) return;
+  const say = (msg, ok)=>{
+    const s = box.querySelector('.patch-state');
+    s.textContent = msg; s.className = 'patch-state ' + (ok ? 'ok' : 'bad');
+  };
+  if (btn.hasAttribute('data-patch-copy')){
+    try { await navigator.clipboard.writeText(f.patch.diff); say('Copied.', true); }
+    catch { say('Copy failed — select the patch text instead.', false); }
+  } else if (btn.hasAttribute('data-patch-dl')){
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([f.patch.diff], {type:'text/x-diff'}));
+    a.download = `webscan-${f.id}.patch`;
+    a.click();
+    setTimeout(()=> URL.revokeObjectURL(a.href), 1000);
+  } else if (btn.hasAttribute('data-patch-apply')){
+    if (!confirm(`Edit ${f.file} on disk, lines ${f.patch.start_line}–${f.patch.end_line}?`)) return;
+    btn.disabled = true;
+    const r = await fetch(`/api/scan/${jobId}/findings/${encodeURIComponent(f.id)}/patch`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    const body = await r.json().catch(()=>({}));
+    if (!r.ok){ btn.disabled = false; return say(body.error || 'Could not apply the patch.', false); }
+    if (body.state === 'applied') say('Applied. Re-scan to confirm the fix.', true);
+    else if (body.state === 'already_applied') say('Already applied.', true);
+    else { btn.disabled = false; say('Not applied: the code has changed since the scan.', false); }
+  }
+});
 
 // ── Mark / unmark false positives ─────────────────────────────────────────────
 $('finding-list').addEventListener('click', async e=>{

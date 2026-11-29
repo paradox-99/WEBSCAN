@@ -42,12 +42,18 @@ _DEFAULTS = {
                  "verify_per_call": 0.5, "latency": 1.5},
     "deepseek": {"chars_per_token": 3.6, "out_scan": 1800, "out_verify": 900,
                  "verify_per_call": 0.5, "latency": 20.0},
+    # Depends entirely on the machine; a 7B model on a mid-range GPU.
+    "ollama":   {"chars_per_token": 3.6, "out_scan": 450, "out_verify": 250,
+                 "verify_per_call": 0.5, "latency": 12.0},
 }
-# The verification prompt wraps the function in ~450 tokens of instructions.
-_VERIFY_OVERHEAD_TOKENS = 450
+# The verification prompt wraps the function in ~450 tokens of instructions,
+# plus up to ~1,500 of related code (core.callgraph) when there is some.
+_VERIFY_OVERHEAD_TOKENS = 900
 
 
 def price_for(backend: str, model: str) -> dict | None:
+    if backend == "ollama":
+        return {"input": 0.0, "output": 0.0, "source": "local model"}
     env = os.getenv(f"WEBSCAN_PRICE_{backend.upper()}")
     if env:
         try:
@@ -110,6 +116,9 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
     calls = scan_calls + verify_calls
     if "sec_per_call" in cal:
         seconds = calls * cal["sec_per_call"]
+    elif backend == "ollama":
+        # No request quota, and one GPU works through requests about one at a time.
+        seconds = calls * cal["latency"]
     else:
         # Bounded by the request budget or by latency over parallel workers.
         seconds = max(calls * 60 / max(rpm, 1),

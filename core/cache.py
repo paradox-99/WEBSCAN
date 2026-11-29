@@ -13,7 +13,7 @@ from pathlib import Path
 
 # Bump when the prompt or the expected response shape changes, so old entries
 # are never reused against a new prompt.
-PROMPT_VERSION = "4"   # 4: multiple findings per function
+PROMPT_VERSION = "5"   # 4: multiple findings per function; 5: patches, related code
 
 _DEFAULT_DIR = Path(__file__).resolve().parent.parent / ".webscan_cache"
 CACHE_DIR = Path(os.getenv("WEBSCAN_CACHE_DIR", str(_DEFAULT_DIR)))

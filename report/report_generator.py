@@ -273,6 +273,16 @@ def _finding_block(n: int, f: dict, styles: dict, compact: bool = False) -> list
     if not compact and f.get("fix"):
         out.append(Paragraph(f"<b>Suggested fix:</b> {_esc(f['fix'])}", styles["Body"]))
 
+    patch = f.get("patch") or {}
+    if not compact and patch.get("diff"):
+        # Hunks only: the a/ b/ header lines repeat the file name shown above.
+        hunks = [ln for ln in patch["diff"].splitlines()
+                 if not ln.startswith(("--- ", "+++ "))][:30]
+        out.append(Paragraph("<b>Patch:</b>", styles["Body"]))
+        out.append(Paragraph(
+            _esc("\n".join(hunks)).replace("\n", "<br/>").replace(" ", "&nbsp;"),
+            styles["Code"]))
+
     if not compact and f.get("code"):
         if f.get("function") == TOP_LEVEL:
             snippet = numbered_snippet(str(f["code"]), f.get("line"))

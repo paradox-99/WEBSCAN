@@ -12,7 +12,7 @@ inputs:
     description: Files or directories to scan, space-separated, relative to the repository root.
     default: "."
   backend:
-    description: Model provider — gemini, groq or deepseek.
+    description: Model provider — gemini, groq or deepseek; or ollama on a self-hosted runner with Ollama running (OLLAMA_URL, OLLAMA_MODEL from the job's env).
     default: gemini
   model:
     description: Model name override (default is the backend's default model).

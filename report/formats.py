@@ -125,6 +125,34 @@ def _fingerprint(f: dict, uri: str, rule_id: str, occurrence: int) -> str:
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:32]
 
 
+def _sarif_fix(f: dict, uri: str) -> dict | None:
+    """SARIF `fix`: replace the patched lines, newline included, with the new text."""
+    patch = f.get("patch") or {}
+    if not patch.get("diff"):
+        return None
+    s, e, original = patch["start_line"], patch["end_line"], patch["original"]
+    if original.endswith("\n"):
+        # Up to the start of the next line, so the old newline goes too.
+        region = {"startLine": s, "startColumn": 1, "endLine": e + 1, "endColumn": 1}
+    else:                                   # last line of a file without a newline
+        last = original.splitlines()[-1] if original else ""
+        region = {"startLine": s, "startColumn": 1, "endLine": e, "endColumn": len(last) + 1}
+    return {
+        "description": {"text": f.get("fix") or f"Fix {f.get('vuln_type') or 'issue'}"},
+        "artifactChanges": [{
+            "artifactLocation": {"uri": uri},
+            "replacements": [{"deletedRegion": region,
+                              "insertedContent": {"text": patch["replacement"]}}],
+        }],
+    }
+
+
+def to_patch(findings: list[dict], repo_root: str | Path = ".") -> str:
+    """All suggested patches as one file for `git apply` (core.patches.combined)."""
+    from core.patches import combined
+    return combined(findings, repo_root)
+
+
 def to_sarif(result: dict, findings: list[dict], repo_root: str | Path = ".") -> dict:
     repo_root = Path(repo_root).resolve()
     meta = result.get("meta", {})
@@ -185,6 +213,9 @@ def to_sarif(result: dict, findings: list[dict], repo_root: str | Path = ".") ->
                 "entryPoint": bool(f.get("entry_point")),
             },
         }
+        fix = _sarif_fix(f, uri)
+        if fix:
+            res["fixes"] = [fix]
         sup = f.get("suppressed")
         if sup:
             res["suppressions"] = [{
@@ -322,6 +353,15 @@ def to_text(result: dict, findings: list[dict], color: bool = False,
                 out.append(c(f"         {f['description']}", "dim"))
             if f.get("fix"):
                 out.append(c(f"         fix: {f['fix']}", "dim"))
+            diff = (f.get("patch") or {}).get("diff")
+            if diff:
+                for ln in diff.splitlines():
+                    if ln.startswith(("--- ", "+++ ")):
+                        continue
+                    kind = "green" if ln.startswith("+") else "High" if ln.startswith("-") else "dim"
+                    out.append("         " + c(ln, kind))
+        elif (f.get("patch") or {}).get("diff"):
+            out[-1] += c("  [patch]", "dim")
     if findings:
         out.append("")
 

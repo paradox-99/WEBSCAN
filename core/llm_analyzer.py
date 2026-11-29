@@ -14,7 +14,7 @@ from google.genai import types as genai_types
 from core.paths import TEST_DIRS, is_test_path
 from core.ratelimit import RateLimiter, backoff_delay
 
-# LLM_BACKEND = "gemini" (default) | "groq" | "deepseek"
+# LLM_BACKEND = "gemini" (default) | "groq" | "deepseek" | "ollama" (local)
 _BACKEND = os.getenv("LLM_BACKEND", "gemini").lower()
 
 # Sampling temperature. Default 0.0 for deterministic, reproducible runs.
@@ -40,6 +40,16 @@ _DEEPSEEK_REASONING = (
            for k in ("reasoner", "v4-pro", "thinking", "-r1", "think"))
 )
 
+# Ollama config (a model running on this machine; no code leaves it).
+# The native /api/chat endpoint is used rather than Ollama's OpenAI-compatible
+# one because only the native API lets a request set the context window, and
+# Ollama's default (2-4K tokens) silently cuts off longer prompts.
+_OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
+_OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+_OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "16384"))
+# Local generation is slow, and requests queue behind each other on one GPU.
+_OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "600"))
+
 # Legacy sequential path only. The concurrent scanner paces itself with a
 # RateLimiter instead, so this defaults to 0 (no blind sleeping).
 _CHUNK_DELAY = float(os.getenv("WEBSCAN_CHUNK_DELAY", "0"))
@@ -48,6 +58,7 @@ _DEFAULT_MODEL_FOR = {
     "gemini": _GEMINI_MODEL,
     "groq": _GROQ_MODEL,
     "deepseek": _DEEPSEEK_MODEL,
+    "ollama": _OLLAMA_MODEL,
 }
 
 # Active model name (used in result payloads)
@@ -63,20 +74,115 @@ def resolve_backend(backend: str | None = None, model: str | None = None) -> tup
 
 
 def available_backends() -> list[dict]:
-    """Backends that have an API key configured, for the UI's model picker."""
+    """Every backend, and whether it can be used, for the UI's model picker.
+
+    Cloud backends need an API key. Ollama needs no key, so it counts as
+    configured when its server answers and has the model pulled."""
     out = []
     for name, env_key, model in (
         ("gemini", "GEMINI_API_KEY", _GEMINI_MODEL),
         ("groq", "GROQ_API_KEY", _GROQ_MODEL),
         ("deepseek", "DEEPSEEK_API_KEY", _DEEPSEEK_MODEL),
     ):
+        configured = bool(os.getenv(env_key))
         out.append({
             "backend": name,
             "model": model,
-            "configured": bool(os.getenv(env_key)),
+            "configured": configured,
+            "reason": None if configured else "no API key",
+            "local": False,
             "default": name == _BACKEND,
         })
+    status = ollama_status()
+    out.append({
+        "backend": "ollama",
+        "model": _OLLAMA_MODEL,
+        "configured": status["ready"],
+        "reason": status["reason"],
+        "local": True,
+        "default": _BACKEND == "ollama",
+    })
     return out
+
+
+# ── Ollama ─────────────────────────────────────────────────────────────────────
+
+class OllamaUnavailable(RuntimeError):
+    """The Ollama server is not running or does not have the model. Retrying
+    will not help, so _classify_error treats it as fatal."""
+
+
+_ollama_probe: tuple[float, dict] | None = None
+_OLLAMA_PROBE_TTL = 15.0
+
+
+def _ollama_has(model: str, installed: list[str]) -> bool:
+    """`qwen2.5-coder` matches an installed `qwen2.5-coder:latest`."""
+    want = model if ":" in model else f"{model}:latest"
+    return any(m == model or m == want for m in installed)
+
+
+def ollama_status(refresh: bool = False) -> dict:
+    """{"ready": bool, "reason": str | None, "models": [...]}.
+
+    Probes the server's model list with a short timeout and caches the answer
+    for a few seconds, since the UI and the cost estimate both ask."""
+    global _ollama_probe
+    now = time.time()
+    if not refresh and _ollama_probe and now - _ollama_probe[0] < _OLLAMA_PROBE_TTL:
+        return _ollama_probe[1]
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{_OLLAMA_URL}/api/tags", timeout=0.8) as resp:
+            models = [m.get("name", "") for m in json.load(resp).get("models", [])]
+        if _ollama_has(_OLLAMA_MODEL, models):
+            status = {"ready": True, "reason": None, "models": models}
+        else:
+            status = {"ready": False, "models": models,
+                      "reason": f"model not pulled — run: ollama pull {_OLLAMA_MODEL}"}
+    except (urllib.error.URLError, OSError, ValueError):
+        status = {"ready": False, "models": [],
+                  "reason": f"Ollama not running at {_OLLAMA_URL}"}
+    _ollama_probe = (now, status)
+    return status
+
+
+def _ollama_chat(prompt: str, model: str) -> dict:
+    """One non-streaming /api/chat call. Returns Ollama's response body."""
+    import urllib.error
+    import urllib.request
+
+    # Rough count (code runs ~3 characters per token): refuse a prompt that
+    # would not fit, rather than let Ollama drop its start without a word.
+    if len(prompt) / 3 > _OLLAMA_NUM_CTX - 1500:
+        raise OllamaUnavailable(
+            f"function too large for the {_OLLAMA_NUM_CTX}-token context window; "
+            f"raise OLLAMA_NUM_CTX")
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "format": "json",          # constrained decoding: always parseable
+        "options": {"temperature": _TEMPERATURE, "num_ctx": _OLLAMA_NUM_CTX},
+    }).encode("utf-8")
+    req = urllib.request.Request(f"{_OLLAMA_URL}/api/chat", data=body,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=_OLLAMA_TIMEOUT) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        if exc.code == 404:
+            raise OllamaUnavailable(
+                f"Ollama has no model {model!r} — run: ollama pull {model}") from exc
+        raise RuntimeError(f"Ollama HTTP {exc.code}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise TimeoutError(f"Ollama timed out after {_OLLAMA_TIMEOUT:.0f}s") from exc
+        raise OllamaUnavailable(
+            f"Ollama not running at {_OLLAMA_URL} ({exc.reason}) — start it with "
+            f"`ollama serve`") from exc
 
 
 def _get_gemini_client() -> genai.Client:
@@ -137,7 +243,8 @@ def _build_prompt(chunk: dict, language: str) -> str:
             "statements, configuration, class attributes, decorators. Function bodies "
             "are collapsed to '...' and analysed separately, so do not report on what "
             "they might contain. Each line starts with its real line number "
-            "('12| code'); use those numbers for line_number.\n"
+            "('12| code'); use those numbers for line_number, and leave the "
+            "'12| ' prefix out of a patch.\n"
         )
     if chunk.get("context"):
         # e.g. class-level guards that protect this method but sit outside it.
@@ -162,10 +269,16 @@ Instructions:
 2. Only real vulnerabilities — no style, performance or robustness notes, and no
    generic hardening advice. Do not pad the list; most functions have zero or one issue.
 3. For each: a plain-English description of WHY it is vulnerable and WHAT an attacker
-   could do, a concrete fix (the corrected code pattern or exact change), and the
-   matching OWASP Top 10 2021 category if applicable.
-4. Order entries from most to least severe. At most {_MAX_FINDINGS} entries.
-5. If the function has no vulnerability, return an empty list.
+   could do, a short explanation of the fix, and the matching OWASP Top 10 2021
+   category if applicable.
+4. For each, also a patch: the smallest edit to THIS code that fixes it, as a
+   find/replace pair. "find" is one or more whole, consecutive lines copied
+   character for character from the code above (same indentation), just enough to
+   be unambiguous. "replace" is those lines rewritten with the fix applied, in the
+   same style. If the fix needs code outside this function (an import, a config
+   file, another function), patch what can be fixed here, or use null when nothing can.
+5. Order entries from most to least severe. At most {_MAX_FINDINGS} entries.
+6. If the function has no vulnerability, return an empty list.
 
 Respond ONLY with a JSON object — no markdown fences, no extra text:
 {{
@@ -175,7 +288,8 @@ Respond ONLY with a JSON object — no markdown fences, no extra text:
       "line_number": <most relevant line number as integer>,
       "severity": "High" | "Medium" | "Low",
       "description": "<2-3 sentences explaining what is wrong and what an attacker can do>",
-      "fix": "<specific fix: show the corrected code pattern or exact change required>",
+      "fix": "<1-2 sentences: what to change and why it closes the hole>",
+      "patch": {{"find": "<exact lines from the code above>", "replace": "<the fixed lines>"}} | null,
       "owasp_category": "<e.g. A03:2021 – Injection, or null>"
     }}
   ]
@@ -226,12 +340,18 @@ def _normalize_findings(result) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
+        patch = item.get("patch")
+        if not (isinstance(patch, dict) and isinstance(patch.get("find"), str)
+                and isinstance(patch.get("replace"), str) and patch["find"].strip()):
+            patch = None
         out.append({
             "vuln_type": vuln,
             "line_number": line,
             "severity": severity if severity in _SEVERITY_RANK else "Medium",
             "description": item.get("description") or "",
             "fix": item.get("fix") or "",
+            # Raw edit; core.patches turns it into a diff against the real file.
+            "patch": {"find": patch["find"], "replace": patch["replace"]} if patch else None,
             "owasp_category": item.get("owasp_category"),
         })
 
@@ -319,6 +439,8 @@ _ATTEMPTS = int(os.getenv("WEBSCAN_ATTEMPTS", "4"))
 
 
 def _classify_error(exc: Exception) -> str:
+    if isinstance(exc, OllamaUnavailable):
+        return "fatal"
     msg = str(exc).lower()
     if "429" in msg or "rate" in msg or "quota" in msg or "resource_exhausted" in msg:
         # A daily cap will not clear by retrying in a few seconds.
@@ -409,6 +531,16 @@ def _call_openai_compatible(prompt: str, model: str, client, send_temperature: b
     return _invoke(once, model, limiter)
 
 
+def _call_ollama(prompt: str, model: str, limiter=None) -> tuple[dict, int, int]:
+    def once():
+        body = _ollama_chat(prompt, model)
+        raw = (body.get("message") or {}).get("content", "")
+        return (_parse_raw(raw), body.get("prompt_eval_count") or 0,
+                body.get("eval_count") or 0)
+
+    return _invoke(once, model, limiter)
+
+
 def call_model(prompt: str, backend: str | None = None, model: str | None = None,
                limiter: RateLimiter | None = None) -> tuple[dict, int, int]:
     """Send a prompt to the selected backend and return (parsed, in_tok, out_tok)."""
@@ -420,6 +552,8 @@ def call_model(prompt: str, backend: str | None = None, model: str | None = None
         return _call_openai_compatible(prompt, m, _get_deepseek_client(),
                                        send_temperature=not _DEEPSEEK_REASONING,
                                        limiter=limiter)
+    if b == "ollama":
+        return _call_ollama(prompt, m, limiter=limiter)
     return _call_gemini(prompt, m, limiter=limiter)
 
 

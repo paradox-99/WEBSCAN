@@ -16,13 +16,14 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from core import cache, history, suppress
+from core import cache, history, patches, suppress
 from core.compare import compare as compare_scans
 from core.diff import DiffError, changed_lines
 from core.estimate import estimate as estimate_cost
@@ -397,6 +398,22 @@ def api_status(job_id: str):
     })
 
 
+def _local_root(row) -> Path | None:
+    """The scanned folder or file, when the scan was of a path on this machine
+    that still exists. Uploads are deleted after their scan, so they have none."""
+    target = Path(row["target"] or "")
+    if target.is_absolute() and target.exists():
+        return target.resolve()
+    return None
+
+
+def _same_origin() -> bool:
+    """Reject cross-site requests. Browsers send Origin on every POST; a page
+    on another site posting to this server would carry its own."""
+    origin = request.headers.get("Origin")
+    return not origin or urlparse(origin).netloc == request.host
+
+
 @app.route("/api/scan/<job_id>/result")
 def api_result(job_id: str):
     row, err = _finished(job_id)
@@ -407,8 +424,46 @@ def api_result(job_id: str):
         "target": row["target"],
         "options": row["options"],
         "rejected": row["rejected"],
+        # Suggested patches can be applied in place only to files still here.
+        "patchable": _local_root(row) is not None,
         **row["result"],
     })
+
+
+@app.route("/api/scan/<job_id>/findings/<finding_id>/patch", methods=["POST"])
+def api_apply_patch(job_id: str, finding_id: str):
+    """Apply a finding's suggested patch to the file on disk.
+
+    The result is "applied", "already_applied" or "conflict" (the code the
+    patch was made for has changed; nothing is written). JSON body
+    {"dry_run": true} only checks: "applicable" instead of "applied"."""
+    if not _same_origin() or not request.is_json:
+        return jsonify({"error": "Patches are applied from the WEBSCAN page only."}), 403
+    row, err = _finished(job_id)
+    if err:
+        return err
+    root = _local_root(row)
+    if root is None:
+        return jsonify({"error": "This scan was of uploaded files, which are deleted once "
+                                 "the scan ends — download the patch and apply it with "
+                                 "`git apply` instead."}), 409
+    finding = next((f for f in row["result"].get("findings", [])
+                    if f.get("id") == finding_id and f.get("patch")), None)
+    if finding is None:
+        return jsonify({"error": "That finding has no patch."}), 404
+    target = Path(finding.get("abs_file") or "").resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        return jsonify({"error": "The patched file is not inside the scanned folder."}), 403
+    body = request.get_json(silent=True) or {}
+    if body.get("dry_run"):
+        state = patches.check(str(target), finding["patch"])
+        if state == patches.APPLIED:
+            state = "applicable"
+    else:
+        state = patches.apply(str(target), finding["patch"])
+        app.logger.info("Patch %s for %s:%s -> %s", finding_id, target,
+                        finding["patch"]["start_line"], state)
+    return jsonify({"state": state, "file": finding.get("file")})
 
 
 @app.route("/api/scan/<job_id>/cancel", methods=["POST"])
