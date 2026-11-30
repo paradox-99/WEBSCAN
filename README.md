@@ -232,6 +232,8 @@ sends package names and versions to api.osv.dev; turn it off with the option in 
 | `WEBSCAN_DEPS` | `1` | Vulnerable-dependency check (sends package names and versions to OSV). `0` turns it off. |
 | `WEBSCAN_SEMGREP_CONFIG` | `p/default,p/php` | Semgrep rules: registry packs or local rule files, comma-separated. |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
+| `WEBSCAN_MAX_FILES` | `20000` | Most files one upload or zip may contribute. |
+| `WEBSCAN_MAX_UNPACKED_MB` | `256` | Most a zip may unpack to, counting only the files kept. |
 | `WEBSCAN_PORT` | `5000` | Server port. |
 | `WEBSCAN_DB` | `webscan_history.db` | SQLite file holding scan history. |
 | `WEBSCAN_HISTORY_LIMIT` | `200` | Scans kept before the oldest are pruned (`0` keeps all). |

@@ -263,7 +263,7 @@
   <div class="drop" id="drop">
     <div class="big">Drop files or a folder here</div>
     <div class="small">or click to choose &nbsp;·&nbsp; .py .js .jsx .ts .tsx .php, or a .zip of your project</div>
-    <input type="file" id="file-input" multiple accept=".py,.js,.jsx,.ts,.tsx,.mts,.cts,.php,.zip">
+    <input type="file" id="file-input" multiple>
     <input type="file" id="dir-input" webkitdirectory directory multiple>
   </div>
   <div style="margin-top:9px;display:flex;gap:9px">
@@ -481,34 +481,64 @@ $('pick-files').addEventListener('click', e=>{ e.stopPropagation(); $('file-inpu
 $('pick-folder').addEventListener('click', e=>{ e.stopPropagation(); $('dir-input').click(); });
 $('drop').addEventListener('click', ()=> $('file-input').click());
 
-function setPicked(list){
-  // Skip dependency folders and .d.ts type stubs before uploading — a TS
-  // project's node_modules alone can hold tens of thousands of .ts files.
-  picked = Array.from(list).filter(f=>
-    /\.(py|js|jsx|ts|tsx|mts|cts|php|zip)$/i.test(f.name)
-    && !/\.d\.[mc]?ts$/i.test(f.name)
-    && !/(^|\/)(node_modules|\.git|dist|build|vendor|\.venv|venv)\//.test(f.webkitRelativePath || ''));
+let picking = Promise.resolve();   // the filter request still in flight
+let pickSeq = 0;
+
+async function setPicked(list){
+  // The server decides which files are worth uploading (core/intake.py), so a
+  // folder and a zip of it are filtered the same way. Only names and sizes go.
+  const all = Array.from(list);
+  const seq = ++pickSeq;
   const box = $('picked');
-  if (!picked.length){ box.style.display='none'; return; }
-  box.style.display='block';
-  const names = picked.slice(0,12).map(f=>`<li>${esc(f.webkitRelativePath || f.name)}</li>`).join('');
-  const more = picked.length>12 ? `<li>… and ${picked.length-12} more</li>` : '';
-  box.innerHTML = `<b>${picked.length} file${picked.length===1?'':'s'} ready</b><ul>${names}${more}</ul>`;
+  picked = [];
+  if (!all.length){ box.style.display='none'; return; }
   $('path-input').value = '';
+  box.style.display = 'block';
+  box.innerHTML = `Checking ${all.length} file${all.length===1?'':'s'}…`;
+  try{
+    const res = await fetch('/api/files/filter', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({files: all.map(f=>[f.webkitRelativePath || f.name, f.size])})});
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Could not check the files');
+    if (seq !== pickSeq) return;               // a newer pick replaced this one
+    const keep = body.keep.map(i=>all[i]);
+    const bytes = keep.reduce((n,f)=> n + f.size, 0);
+    const skipped = Object.entries(body.skipped)
+      .map(([why,n])=>`${n} ${esc(why)}`).join(' · ');
+    const note = skipped ? `<div class="hint">Left out: ${skipped}</div>` : '';
+    const mb = n => (n/1048576).toFixed(1) + ' MB';
+    if (keep.length > body.max_files || bytes > body.max_bytes){
+      box.innerHTML = `<b>Too large to upload</b> — ${keep.length} files, ${mb(bytes)}
+        (limit ${body.max_files} files, ${mb(body.max_bytes)}).
+        Scan it by path below instead.${note}`;
+      return;
+    }
+    if (!keep.length){
+      box.innerHTML = `<b>No supported files found.</b>${note}`;
+      return;
+    }
+    picked = keep;
+    const names = keep.slice(0,12).map(f=>`<li>${esc(f.webkitRelativePath || f.name)}</li>`).join('');
+    const more = keep.length>12 ? `<li>… and ${keep.length-12} more</li>` : '';
+    box.innerHTML = `<b>${keep.length} file${keep.length===1?'':'s'} ready</b> (${mb(bytes)})<ul>${names}${more}</ul>${note}`;
+  }catch(err){
+    if (seq === pickSeq) box.innerHTML = esc(err.message);
+  }
 }
 
-$('file-input').addEventListener('change', e=> setPicked(e.target.files));
-$('dir-input').addEventListener('change', e=> setPicked(e.target.files));
+$('file-input').addEventListener('change', e=> { picking = setPicked(e.target.files); });
+$('dir-input').addEventListener('change', e=> { picking = setPicked(e.target.files); });
 
 const drop = $('drop');
 drop.addEventListener('dragover', e=>{ e.preventDefault(); drop.classList.add('over'); });
 drop.addEventListener('dragleave', ()=> drop.classList.remove('over'));
 drop.addEventListener('drop', e=>{
   e.preventDefault(); drop.classList.remove('over');
-  setPicked(e.dataTransfer.files);
+  picking = setPicked(e.dataTransfer.files);
 });
 $('path-input').addEventListener('input', e=>{
-  if (e.target.value.trim()){ picked=[]; $('picked').style.display='none'; }
+  if (e.target.value.trim()){ pickSeq++; picked=[]; $('picked').style.display='none'; }
 });
 
 // ── Start scan ────────────────────────────────────────────────────────────────
@@ -568,6 +598,7 @@ function fmtTime(s){
 }
 
 async function startScan(){
+  await picking;
   const fd = sourceForm();
   if (!fd) return;
   if (!$('show-estimate').checked) return launch(scanOptions(fd));

@@ -23,9 +23,7 @@ from werkzeug.utils import secure_filename
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from core import cache, history, patches, suppress
-from core import deps as deps_check
-from core import secrets as secrets_check
+from core import cache, history, intake, patches, suppress
 from core.compare import compare as compare_scans
 from core.diff import DiffError, changed_lines
 from core.estimate import estimate as estimate_cost
@@ -40,16 +38,9 @@ BASE_DIR = Path(__file__).parent
 WORK_DIR = BASE_DIR / "uploads"
 WORK_DIR.mkdir(exist_ok=True)
 
-ALLOWED_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".php"}
 ARCHIVE_EXTS = {".zip"}
-
-
-def _wanted(name: str) -> bool:
-    """Source files, plus what the secrets and dependency checks read:
-    config files (.env, YAML, JSON, ...) and lockfiles."""
-    p = Path(name)
-    return (p.suffix.lower() in ALLOWED_EXTS or secrets_check.is_candidate(p)
-            or deps_check.is_manifest(p))
+# A folder upload is one form part per file; Werkzeug's default stops at 1,000.
+app.config["MAX_FORM_PARTS"] = intake.MAX_FILES + 100
 
 _JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 
@@ -85,27 +76,49 @@ def _startup_cleanup() -> None:
 
 # ── Upload handling ────────────────────────────────────────────────────────────
 
+class UploadTooLarge(ValueError):
+    pass
+
+
+def _check_limits(files: int, size: int) -> None:
+    if files > intake.MAX_FILES:
+        raise UploadTooLarge(f"More than {intake.MAX_FILES} files to scan. Upload part of "
+                             "the project, or raise WEBSCAN_MAX_FILES.")
+    if size > intake.MAX_UNPACKED_BYTES:
+        raise UploadTooLarge(f"The zip unpacks to more than "
+                             f"{intake.MAX_UNPACKED_BYTES // (1024 * 1024)} MB of files to "
+                             "scan. Raise WEBSCAN_MAX_UNPACKED_MB if that is expected.")
+
+
 def _safe_extract(zip_path: Path, dest: Path) -> int:
-    """Extract a zip, refusing entries that escape the destination (zip slip)."""
-    extracted = 0
+    """Extract the files worth scanning, refusing entries that escape the
+    destination (zip slip) and archives that unpack to an absurd size."""
     dest = dest.resolve()
     with zipfile.ZipFile(zip_path) as zf:
-        for member in zf.infolist():
-            if member.is_dir():
-                continue
+        members = [m for m in zf.infolist() if not m.is_dir()]
+        root = intake.skipped_root([m.filename for m in members])
+        wanted = []
+        size = 0
+        for member in members:
             name = member.filename
             if name.startswith("/") or ".." in Path(name).parts:
                 continue
-            if not _wanted(name):
+            parts = intake.parts_of(name)[1 if root else 0:]
+            if intake.skip_reason(parts, member.file_size):
                 continue
-            target = (dest / name).resolve()
+            target = dest.joinpath(*parts).resolve()
             if not target.is_relative_to(dest):
                 continue
+            wanted.append((member, target))
+            size += member.file_size
+            # Checked before anything is written. zipfile never reads past
+            # the declared size, so a lying header cannot get around this.
+            _check_limits(len(wanted), size)
+        for member, target in wanted:
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(member) as src, open(target, "wb") as out:
                 shutil.copyfileobj(src, out, length=1024 * 64)
-            extracted += 1
-    return extracted
+    return len(wanted)
 
 
 def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
@@ -118,13 +131,14 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
     # loose files. Re-uploading the same folder then gets the same target,
     # which is what lets scans of it be compared over time.
     sources: set[str] = set()
+    root = intake.skipped_root([f.filename for f in files if f and f.filename])
 
     for f in files:
         if not f or not f.filename:
             continue
         # Preserve directory structure when the browser sends a folder.
         rel = Path(f.filename.replace("\\", "/"))
-        parts = [p for p in rel.parts if p not in ("..", "/", "")]
+        parts = intake.parts_of(f.filename)
         if not parts:
             continue
         suffix = rel.suffix.lower()
@@ -145,11 +159,13 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
                 tmp_zip.unlink(missing_ok=True)
             continue
 
-        if not _wanted(rel.name):
+        inside = parts[1 if root else 0:]
+        # Size 0: an oversized file that got this far is skipped by the scanner.
+        if intake.skip_reason(inside, 0):
             rejected.append(rel.name)
             continue
 
-        target = src_dir.joinpath(*parts)
+        target = src_dir.joinpath(*inside)
         target = target.resolve()
         if not target.is_relative_to(src_dir.resolve()):
             rejected.append(rel.name)
@@ -157,6 +173,7 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
         target.parent.mkdir(parents=True, exist_ok=True)
         f.save(str(target))
         saved += 1
+        _check_limits(saved, 0)
         sources.add(parts[0] + "/" if len(parts) > 1 else rel.name)
 
     if saved == 0:
@@ -186,6 +203,38 @@ def api_config():
             "rpm": int(os.getenv("WEBSCAN_RPM", "30")),
         },
     })
+
+
+@app.route("/api/files/filter", methods=["POST"])
+def api_filter_files():
+    """Which files of a picked folder to upload. Takes names and sizes only:
+    {files: [[path, size], ...]} -> {keep: [indexes], skipped: {reason: n}}."""
+    body = request.get_json(silent=True) or {}
+    try:
+        files = [(str(name), int(size)) for name, size in body.get("files", [])]
+    except (TypeError, ValueError):
+        return jsonify({"error": "Expected files: [[path, size], ...]"}), 400
+    root = intake.skipped_root([name for name, _ in files])
+    keep: list[int] = []
+    skipped: dict[str, int] = {}
+    for i, (name, size) in enumerate(files):
+        parts = intake.parts_of(name)[1 if root else 0:]
+        is_zip = bool(parts) and Path(parts[-1]).suffix.lower() in ARCHIVE_EXTS
+        reason = None if is_zip else intake.skip_reason(parts, size)
+        if reason:
+            skipped[reason] = skipped.get(reason, 0) + 1
+        else:
+            keep.append(i)
+    return jsonify({"keep": keep, "skipped": skipped, "max_files": intake.MAX_FILES,
+                    "max_bytes": app.config["MAX_CONTENT_LENGTH"]})
+
+
+@app.errorhandler(413)
+def too_large(_exc):
+    mb = app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024)
+    return jsonify({"error": f"The upload is over the {mb} MB / {intake.MAX_FILES}-file "
+                             "limit. Scan a path on this machine instead, or raise "
+                             "WEBSCAN_MAX_UPLOAD_MB."}), 413
 
 
 @app.route("/api/cache", methods=["DELETE"])
@@ -246,7 +295,11 @@ def _stage_request(job_id: str):
     if not files:
         shutil.rmtree(workdir, ignore_errors=True)
         return None, (jsonify({"error": "No files uploaded"}), 400)
-    paths, label, rejected = _stage_uploads(files, workdir)
+    try:
+        paths, label, rejected = _stage_uploads(files, workdir)
+    except UploadTooLarge as exc:
+        shutil.rmtree(workdir, ignore_errors=True)
+        return None, (jsonify({"error": str(exc)}), 413)
     if not paths:
         shutil.rmtree(workdir, ignore_errors=True)
         return None, (jsonify({
