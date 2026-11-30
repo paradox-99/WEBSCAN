@@ -18,8 +18,11 @@ algorithm, an object built straight from user input.
 
 ## Quick start
 
+Needs **Python 3.11 or newer** (check with `python --version`) and git.
+
 ```bash
 # 1. install
+git clone https://github.com/paradox-99/WEBSCAN.git && cd WEBSCAN
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -34,6 +37,12 @@ python app.py          # → http://127.0.0.1:5000
 
 Then open the page, drop in files or a folder (or paste a path on this machine),
 and press **Start scan**.
+
+**On Windows**, activate the environment with `.venv\Scripts\activate` instead of
+`source .venv/bin/activate`. If Semgrep fails to install there, the easy route is
+[WSL](https://learn.microsoft.com/windows/wsl/install). Without Semgrep, WEBSCAN still
+runs: it falls back to Bandit for Python, and ESLint and PHPCS where they are installed,
+and says what is missing.
 
 ---
 
