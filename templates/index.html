@@ -1106,6 +1106,11 @@ function renderProblems(){
         c.files.slice(0,200).map(f=>`<li>${esc(f)}</li>`).join('')}${
         c.files.length > 200 ? `<li>… and ${c.files.length-200} more (see the JSON export)</li>` : ''}</ul></details>` : ''}</div>`);
   }
+  const unchecked = (data.meta || {}).verifications_failed;
+  if (unchecked){
+    out.push(`<div class="note note-err"><b>${unchecked} finding(s) could not be verified</b> because the
+      model call failed. They are marked “needs review”.</div>`);
+  }
   if (p.api_errors && p.api_errors.length){
     out.push(`<div class="note note-err"><b>Model errors during the scan</b><ul>${
       p.api_errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);

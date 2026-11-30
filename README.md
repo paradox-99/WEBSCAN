@@ -68,8 +68,9 @@ scan is cancelled or runs out of quota. Everything else is still scanned.
   again with the same cap gets further into the project. A quarter of the cap is kept
   for verification, most severe findings first. Retries are not counted.
 
-Functions are analysed in risk order: request handlers, then code touching a database,
-file, shell, network or credential, then the rest. Both limits apply to the model only;
+Functions are analysed in risk order: request handlers before other code, and in each
+group those touching a database, file, shell, network or credential first. Equal ranks
+take one function per file in turn. Both limits apply to the model only;
 the secrets, dependency and rule-based checks still cover everything. Results are marked
 as partial, list what was not analysed, and comparisons leave that code out.
 

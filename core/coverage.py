@@ -33,10 +33,24 @@ ROOT = "."
 
 
 def risk(chunk: dict, priority: set[str]) -> int:
-    """0: handles requests. 1: touches a database, file, shell or credential."""
-    if chunk.get("is_route") or str(chunk["file"]) in priority:
-        return 0
-    return 1 if _RISKY.search(chunk["code"]) else 2
+    """Lower goes first. Request handlers before other code, and in each group
+    those touching a database, file, shell or credential before the rest."""
+    handler = chunk.get("is_route") or str(chunk["file"]) in priority
+    risky = _RISKY.search(chunk["code"])
+    return (0 if handler else 2) + (0 if risky else 1)
+
+
+def in_risk_order(chunks: list[dict], priority: set[str]) -> list[dict]:
+    """By risk, then one function per file in turn, so a call cap is not spent
+    entirely on whichever file sorts first."""
+    taken: dict[tuple, int] = {}
+    keyed = []
+    for i, c in enumerate(chunks):
+        level = risk(c, priority)
+        turn = taken.get((level, str(c["file"])), 0)
+        taken[(level, str(c["file"]))] = turn + 1
+        keyed.append(((level, turn, i), c))
+    return [c for _, c in sorted(keyed, key=lambda k: k[0])]
 
 
 def folder_map(files: list[Path]) -> dict[str, str]:

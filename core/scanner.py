@@ -271,8 +271,7 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
             except Exception:                  # not scanned: no parse error to report
                 pass
 
-    # Riskiest functions first. The sort is stable, so files keep their order.
-    chunks.sort(key=lambda c: coverage.risk(c, priority))
+    chunks = coverage.in_risk_order(chunks, priority)
 
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
             "layouts": layouts,
@@ -441,7 +440,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         chunks, opts.max_calls, opts.verify,
         lambda c: opts.use_cache and cache.get(scan_cache_key(c, model)) is not None)
     calls_left = None if opts.max_calls is None else opts.max_calls - billed_scans
-    unverified = 0
+    unverified = 0                    # findings the call cap left unverified
+    verify_failed = 0                 # findings whose verification call failed
 
     # ── 4. LLM analysis (concurrent) ──────────────────────────────────────────
     state.phase = "analyzing"
@@ -593,7 +593,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                                          opts.call_context_chars)
 
         def verify_one(f: dict):
-            nonlocal cache_hits, calls_left, unverified
+            nonlocal cache_hits, calls_left, unverified, verify_failed
             if state.cancelled.is_set():
                 return
             context, used = related(f)
@@ -621,6 +621,12 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 f, f["code"], f["language"], backend, model, limiter, context)
             record("verify", in_tok, out_tok,
                    len(verifier.build_prompt(f, f["code"], f["language"], context)))
+            if verdict.get("error"):
+                msg = "Verification: " + verdict["error"].lstrip("⚠ ")
+                with lock:
+                    verify_failed += 1
+                    if msg not in api_errors:
+                        api_errors.append(msg)
             if opts.use_cache and verdict.get("exploitable") is not None:
                 cache.put(vkey, verdict)
             verifier.apply_verdict(f, verdict, bool(f["corroborated_by"]), used)
@@ -633,8 +639,10 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 state.current = f"{f['file']} › {f['function']}()"
                 try:
                     fut.result()
-                except Exception:
-                    f.setdefault("confidence", UNCERTAIN)
+                except Exception as exc:
+                    f["confidence"] = UNCERTAIN
+                    verify_failed += 1
+                    api_errors.append(f"Verification: {exc}")
     else:
         for f in findings:
             f["confidence"] = CONFIRMED if f["corroborated_by"] else UNCERTAIN
@@ -743,6 +751,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             **tests_meta,
             "functions_analysed": len(chunks),
             "functions_failed": functions_failed,
+            "verifications_failed": verify_failed,
             "parse_failures": len(parse_errors),
             "duration_seconds": round(duration, 1),
             "tokens_in": tokens_in,

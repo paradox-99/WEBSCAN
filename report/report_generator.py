@@ -170,6 +170,9 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
             ["Functions NOT analysed", str(len(limited.get("functions", [])))],
             ["Findings not verified (call cap)", str(limited.get("unverified", 0))],
         ]
+    if meta.get("verifications_failed"):
+        summary_rows.insert(3, ["Findings not verified (model call failed)",
+                                str(meta["verifications_failed"])])
     tbl = Table(summary_rows, colWidths=[8 * cm, 8 * cm])
     tbl.setStyle(_table_style())
     story.append(tbl)

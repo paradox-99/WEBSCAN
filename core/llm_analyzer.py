@@ -442,7 +442,7 @@ def _classify_error(exc: Exception) -> str:
     if isinstance(exc, OllamaUnavailable):
         return "fatal"
     msg = str(exc).lower()
-    if "429" in msg or "rate" in msg or "quota" in msg or "resource_exhausted" in msg:
+    if re.search(r"\b429\b|rate.?limit|too many requests|quota|resource_exhausted", msg):
         # A daily cap will not clear by retrying in a few seconds.
         if "day" in msg or "limit: 500" in msg or "limit: 0" in msg:
             return "fatal"

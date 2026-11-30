@@ -108,7 +108,9 @@ def verify_finding(finding: dict, code: str, language: str,
     if not isinstance(result, dict) or result.get("vuln_type") == "API_ERROR":
         return ({"exploitable": None, "confidence": "low",
                  "reason": "Verification pass unavailable.",
-                 "corrected_severity": None, "attack_scenario": None},
+                 "corrected_severity": None, "attack_scenario": None,
+                 "error": (result.get("description") if isinstance(result, dict)
+                           else None) or "The model returned no usable verdict."},
                 in_tok, out_tok)
 
     exploitable = result.get("exploitable")
