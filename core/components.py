@@ -9,7 +9,7 @@ import re
 
 SUFFIXES = (".vue", ".svelte")
 
-_SCRIPT = re.compile(r"(<script\b[^>]*>)(.*?)</script\s*>", re.S | re.I)
+_SCRIPT = re.compile(r"(<script\b[^>]*>)(.*?)</script\b[^>]*>", re.S | re.I)
 _LANG = re.compile(r"""\blang\s*=\s*["']?(tsx|jsx|ts|typescript)\b""", re.I)
 
 

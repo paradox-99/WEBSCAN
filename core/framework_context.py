@@ -13,6 +13,7 @@ from functools import cached_property
 from pathlib import Path
 
 from core.frameworks import DJANGO, EXPRESS, LARAVEL, NESTJS, NEXTJS, VITE, Layout
+from core.paths import leads_outside
 
 _MAX_CHARS = 1500
 _JS = {"javascript", "typescript"}
@@ -99,6 +100,7 @@ class _Project:
     def _files(self, pattern: str) -> list[Path]:
         return sorted(p for p in self.root.rglob(pattern)
                       if p.is_file() and not self.skip & set(p.relative_to(self.root).parts)
+                      and not leads_outside(p, self.root)
                       and not any(p.is_relative_to(n) for n in self.nested))
 
     @cached_property
@@ -130,7 +132,8 @@ class _Project:
     def next_middleware(self) -> str:
         for folder in ("", "src/"):
             for name in ("middleware.ts", "middleware.js", "proxy.ts", "proxy.js"):
-                text = _read(self.root / folder / name)
+                path = self.root / folder / name
+                text = "" if leads_outside(path, self.root) else _read(path)
                 if text:
                     return f"{folder}{name} runs before matching requests:\n{text[:900]}"
         return ""

@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from core.cache import CACHE_DIR
+from core.paths import leads_outside
 
 OSV = os.getenv("WEBSCAN_OSV_URL", "https://api.osv.dev").rstrip("/")
 _CACHE = CACHE_DIR / "osv"
@@ -197,7 +198,8 @@ def collect(paths: list[str], skip_dirs: set[str]) -> list[Path]:
             try:
                 rel = p.relative_to(root)
                 if (p.is_file() and is_manifest(p)
-                        and not any(part in skip_dirs for part in rel.parts)):
+                        and not any(part in skip_dirs for part in rel.parts)
+                        and not leads_outside(p, root)):
                     out.append(p)
             except OSError:
                 continue

@@ -12,7 +12,7 @@ load_dotenv()
 from google import genai
 from google.genai import types as genai_types
 
-from core.paths import TEST_DIRS, is_test_path
+from core.paths import TEST_DIRS, is_test_path, leads_outside
 from core.ratelimit import RateLimiter, backoff_delay
 
 # LLM_BACKEND = "gemini" (default) | "groq" | "deepseek" | "ollama" (local)
@@ -787,7 +787,7 @@ def collect_source_files(root: str, include_tests: bool = False
         # Only the part below the root: a project kept under ~/build/ or
         # ~/tests/ must not have every file skipped.
         rel = path.relative_to(root_path)
-        if any(part in _SKIP_DIRS for part in rel.parts):
+        if any(part in _SKIP_DIRS for part in rel.parts) or leads_outside(path, root_path):
             skipped += 1
             continue
         if not include_tests and is_test_path(rel):

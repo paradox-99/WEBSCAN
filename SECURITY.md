@@ -19,7 +19,8 @@ requested by other websites. Exposing it to a network (`WEBSCAN_HOST`, a reverse
 port forwarding) removes the assumption everything else rests on, and is not supported.
 
 Worth reporting: a way for a website, an uploaded file or a scanned project to read or
-write files, run commands, steal API keys or bypass those checks.
+write files, run commands, steal API keys or bypass those checks. Symlinks inside a scanned
+folder that lead outside it are not followed.
 
 ## Data that leaves your machine
 

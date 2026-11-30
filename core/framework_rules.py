@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from core.frameworks import DJANGO, EXPRESS, LARAVEL, NESTJS, NEXTJS, VITE, Layout
-from core.paths import is_test_path
+from core.paths import is_test_path, leads_outside
 
 _MAX_BYTES = 500_000
 _COMMENT = ("#", "//", "*", "/*", "{#", "{{--", "<!--")
@@ -123,7 +123,7 @@ def scan(layouts: list[Layout], skip_dirs: set[str], include_tests: bool
                 rules = [r for r in _RULES[framework] if r["files"].search(rel)]
                 if not rules or skip_dirs & set(rel.split("/")[:-1]):
                     continue
-                if layout.generated(path) or (not include_tests and is_test_path(rel)):
+                if leads_outside(path, layout.root) or layout.generated(path) or (not include_tests and is_test_path(rel)):
                     continue
                 try:
                     if not path.is_file() or path.stat().st_size > _MAX_BYTES:

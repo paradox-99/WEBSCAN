@@ -383,9 +383,9 @@ def api_reprepare(prepare_id: str):
     opts.diff_base, opts.include_tests = prepared["diff"], prepared["tests"]
     try:
         est = _estimate(prepared["paths"], opts)
-    except Exception as exc:                           # noqa: BLE001
+    except Exception:                                  # noqa: BLE001
         app.logger.exception("Estimate failed")
-        return jsonify({"error": f"Could not estimate this scan: {exc}"}), 500
+        return jsonify({"error": "Could not estimate this scan. See the terminal for details."}), 500
     return jsonify({"prepare_id": prepare_id, "target": prepared["label"],
                     "rejected": prepared["rejected"], "estimate": est})
 
@@ -407,10 +407,10 @@ def api_prepare():
         return bad
     try:
         est = _estimate(paths, opts)
-    except Exception as exc:                           # noqa: BLE001
+    except Exception:                                  # noqa: BLE001
         _remove_workdir(str(workdir))
         app.logger.exception("Estimate failed")
-        return jsonify({"error": f"Could not estimate this scan: {exc}"}), 500
+        return jsonify({"error": "Could not estimate this scan. See the terminal for details."}), 500
     with _live_lock:
         _prepared[job_id] = {"created": time.time(), "workdir": workdir,
                              "paths": paths, "label": label, "rejected": rejected,
@@ -633,9 +633,9 @@ def api_report(job_id: str):
     try:
         generate_scan_report(row["result"], buf, target=row["target"] or "",
                              include_dismissed=include_dismissed)
-    except Exception as exc:                           # noqa: BLE001
+    except Exception:                                  # noqa: BLE001
         app.logger.exception("Report generation failed")
-        return jsonify({"error": f"Report generation failed: {exc}"}), 500
+        return jsonify({"error": "Report generation failed. See the terminal for details."}), 500
     buf.seek(0)
     return send_file(buf, as_attachment=True,
                      download_name=f"webscan_report_{job_id}.pdf",

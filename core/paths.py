@@ -6,7 +6,7 @@ share of the functions (each one a model call). `--include-tests` (or the
 "Include test files" option) scans it anyway.
 """
 import re
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 # A directory with one of these names holds tests.
 TEST_DIRS = {"test", "tests", "__tests__", "__mocks__", "__fixtures__",
@@ -20,6 +20,17 @@ _TEST_FILE = re.compile(
     )$""",
     re.VERBOSE,
 )
+
+
+def leads_outside(path: Path, root: Path) -> bool:
+    """Is this file under `root` really somewhere else, through a symlink?
+
+    A downloaded project can hold `config.py -> ~/private/file`. Reading it
+    would send that file to the model."""
+    try:
+        return not path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):          # a link loop
+        return True
 
 
 def is_test_path(rel_path: str | PurePath) -> bool:

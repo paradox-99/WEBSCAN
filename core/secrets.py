@@ -24,7 +24,7 @@ import subprocess
 from pathlib import Path
 
 from core.chunk_select import secret_name
-from core.paths import is_test_path
+from core.paths import is_test_path, leads_outside
 
 # (rule id, label, severity, pattern with the secret as group 1)
 _PROVIDER_RULES: list[tuple[str, str, str, re.Pattern]] = [(r, l, s, re.compile(p)) for r, l, s, p in [
@@ -263,7 +263,7 @@ def collect(paths: list[str], skip_dirs: set[str], include_tests: bool) -> list[
                 if not p.is_file() or not is_candidate(p):
                     continue
                 rel = p.relative_to(root)
-                if any(part in skip_dirs for part in rel.parts):
+                if any(part in skip_dirs for part in rel.parts) or leads_outside(p, root):
                     continue
                 if not include_tests and is_test_path(rel):
                     continue
