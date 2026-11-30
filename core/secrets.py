@@ -85,7 +85,7 @@ _REFERENCE = re.compile(r"process\.env|os\.environ|getenv|ENV\[|\$_ENV|config\(|
 _CONFIG_SUFFIXES = {".env", ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf",
                     ".properties", ".xml", ".sh", ".bash", ".zsh", ".ps1", ".tf", ".tfvars",
                     ".pem", ".key", ".sql", ".go", ".java", ".rb", ".cs", ".kt", ".rs",
-                    ".swift", ".scala", ".vue", ".svelte", ".html", ".mjs", ".cjs"}
+                    ".swift", ".scala", ".html"}
 _CONFIG_NAMES = {".env", ".npmrc", ".pypirc", ".netrc", ".htpasswd", ".git-credentials",
                  "dockerfile", "credentials", "docker-compose.yml", "docker-compose.yaml"}
 # Machine-written files full of hashes that look like keys.

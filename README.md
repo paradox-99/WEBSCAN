@@ -48,14 +48,19 @@ and says what is missing.
 
 ## Framework projects
 
-Django, Laravel and Next.js projects are detected, including several in one
-repository (`backend/`, `frontend/`). The estimate and results name what was found.
+Django, Laravel, Next.js, Express, NestJS and Vite projects are detected, including
+several in one repository (`backend/`, `frontend/`). The estimate and results name what was found.
 
 | Framework | Left out | Analysed first |
 |---|---|---|
 | Django | `staticfiles/`, `media/` (unless it is a Python package) | views, URLs, serializers, forms, permissions, middleware, settings |
 | Laravel | `storage/`, `bootstrap/cache/`, `public/build/`, `public/vendor/` | `routes/`, `app/Http/`, models, policies, Livewire |
 | Next.js | `.vercel/`, `.turbo/` | route handlers, `pages/api/`, middleware, files and folders named `actions` |
+| Express | — | `routes/`, `controllers/`, `middleware/`, `app`, `server`, `index` |
+| NestJS | — | controllers, guards, gateways, resolvers, strategies, `main.ts` |
+| Vite | — | — |
+
+In Vue and Svelte components, the model sees only the `<script>` blocks.
 
 "First" is the order of analysis, so request-handling code is covered even if a
 scan is cancelled or runs out of quota. Everything else is still scanned.
@@ -78,14 +83,15 @@ as partial, list what was not analysed, and comparisons leave that code out.
 
 In a detected project, each function is sent with a note on what the framework does
 for it, plus the setup found for request handlers: Django middleware and the URL
-patterns that name the view, Laravel route statements and their groups, or the
-Next.js middleware file. This is project code, so it goes to the model like the rest.
+patterns that name the view, Laravel route statements and their groups, the Next.js
+middleware file, or the app-wide middleware, guards and pipes in Express and NestJS. This is project code, so it goes to the model like the rest.
 
 With the rule-based cross-check on, templates and settings are also matched locally
 (no model calls): `|safe` and `autoescape off`, `DEBUG = True`,
 `ALLOWED_HOSTS = ['*']`, `csrf_exempt`, Blade `{!! !!}`, hard-coded Laravel debug,
 CSRF exceptions in `bootstrap/app.php`, `dangerouslySetInnerHTML`, and secrets named
-`NEXT_PUBLIC_*`. These are pattern matches; "needs review" means someone has to check
+`NEXT_PUBLIC_*` or `VITE_*`, `v-html` and `{@html}` in Vite projects, and open CORS or
+disabled TLS checks in Express and NestJS. These are pattern matches; "needs review" means someone has to check
 whether user input can reach it.
 
 ## Scanning only changed code
@@ -383,7 +389,8 @@ npm install -g @typescript-eslint/parser typescript   # + TypeScript
 composer global require pheromone/phpcs-security-audit # PHP (needs php-xml)
 ```
 
-Supported extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.php`. The
+Supported extensions: `.py`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts`,
+`.vue`, `.svelte`, `.php`. The
 secrets check also reads config files, and the dependency check reads lockfiles. Uploads
 accept both kinds.
 
@@ -423,6 +430,7 @@ accept both kinds.
 | `core/coverage.py` | Folder and call limits, risk order |
 | `core/framework_context.py` | Route and middleware setup shown to the model |
 | `core/framework_rules.py` | Local template and settings checks |
+| `core/components.py` | The script inside Vue and Svelte components |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |

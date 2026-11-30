@@ -324,8 +324,8 @@ def _stage_request(job_id: str):
     if not paths:
         shutil.rmtree(workdir, ignore_errors=True)
         return None, (jsonify({
-            "error": "No supported files found. WEBSCAN reads .py, .js, .jsx, .ts, .tsx "
-                     "and .php, plus config files and lockfiles for the secrets and "
+            "error": "No supported files found. WEBSCAN reads Python, JavaScript, "
+                     "TypeScript, Vue, Svelte and PHP, plus config files and lockfiles for the secrets and "
                      "dependency checks.",
             "rejected": rejected,
         }), 400)

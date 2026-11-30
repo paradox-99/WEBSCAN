@@ -634,8 +634,10 @@ def analyze_chunks(chunks: list[dict], language: str) -> dict:
 
 EXT_MAP = {
     ".py": "python",
-    ".js": "javascript", ".jsx": "javascript",
+    ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
     ".ts": "typescript", ".tsx": "typescript", ".mts": "typescript", ".cts": "typescript",
+    # Components: only their <script> blocks are analysed (core.components).
+    ".vue": "typescript", ".svelte": "typescript",
     ".php": "php",
 }
 
@@ -670,12 +672,12 @@ def analyze_file(filepath: str, language: str | None = None) -> dict:
 # dependency file can be hundreds of KB / >100K tokens.
 _SKIP_DIRS = {
     "node_modules", ".git", "dist", "build", "out", ".next", "coverage",
-    "vendor", "bower_components", ".venv", "venv", "__pycache__", ".cache",
+    "vendor", "bower_components", ".svelte-kit", ".nuxt", ".venv", "venv", "__pycache__", ".cache",
     ".webscan_cache", "site-packages", ".tox", ".mypy_cache", ".pytest_cache",
 }
 # Skip minified / bundled files even outside the dirs above.
 # Type declaration files (.d.ts) hold no executable code.
-_SKIP_SUFFIXES = (".min.js", ".bundle.js", ".min.jsx", ".d.ts", ".d.mts", ".d.cts")
+_SKIP_SUFFIXES = (".min.js", ".bundle.js", ".min.jsx", ".min.mjs", ".min.cjs", ".d.ts", ".d.mts", ".d.cts")
 # Hard ceiling: never send a file larger than this to the LLM (bytes).
 _MAX_FILE_BYTES = int(os.getenv("WEBSCAN_MAX_FILE_BYTES", "200000"))
 

@@ -6,7 +6,7 @@ that needs a human to judge it (is this value user input?) is "uncertain".
 import re
 from pathlib import Path
 
-from core.frameworks import DJANGO, LARAVEL, NEXTJS, Layout
+from core.frameworks import DJANGO, EXPRESS, LARAVEL, NESTJS, NEXTJS, VITE, Layout
 from core.paths import is_test_path
 
 _MAX_BYTES = 500_000
@@ -19,7 +19,39 @@ def _rule(rule, label, severity, confidence, pattern, files, message, fix):
             "message": message, "fix": fix}
 
 
+_SCRIPT_FILE = r"\.[cm]?[jt]s$"
+_SERVER = [
+    _rule("node-cors-any-origin", "Cross-origin requests allowed from any site", "Low",
+          "uncertain", r"\bcors\(\s*\)|\benableCors\(\s*\)|\borigin\s*:\s*true\b",
+          _SCRIPT_FILE,
+          "Any website can call this server from a visitor's browser. That matters if it "
+          "returns private data or accepts cookies.",
+          "List the origins that may call it."),
+    _rule("node-tls-off", "TLS certificate checking turned off", "Medium", "likely",
+          r"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED[^=\n]*=\s*['\"]?0",
+          r"(\.[cm]?[jt]s|\.env[^/]*)$",
+          "Connections accept any certificate, so they can be intercepted.",
+          "Remove the option and trust the right certificate authority instead."),
+]
+_VITE_RULES = [
+    _rule("vite-raw-html", "Raw HTML in a component", "Medium", "uncertain",
+          r"(?:dangerouslySetInnerHTML|\bv-html\s*=|\{@html\b)(?!.*(?:sanitize|DOMPurify))",
+          r"\.(?:[jt]sx|vue|svelte)$",
+          "The HTML is inserted without escaping. If it can contain user input, this is "
+          "cross-site scripting.",
+          "Render it as text, or sanitise it first (for example with DOMPurify)."),
+    _rule("vite-public-secret", "Secret exposed to the browser", "High", "likely",
+          r"\bVITE_\w*(?:SECRET|PRIVATE|PASSWORD)\w*",
+          r"(\.[cm]?[jt]sx?|\.vue|\.svelte|\.env[^/]*)$",
+          "Variables starting with VITE_ are built into the JavaScript every visitor "
+          "downloads.",
+          "Keep the value on the server and call it through your own API."),
+]
+
 _RULES = {
+    EXPRESS: _SERVER,
+    NESTJS: _SERVER,
+    VITE: _VITE_RULES,
     DJANGO: [
         _rule("django-safe-filter", "Unescaped template output (|safe)", "Medium", "uncertain",
               r"\{\{[^}]*\|\s*safe\b|\{%\s*autoescape\s+off", r"\.html$",

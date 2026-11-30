@@ -12,10 +12,12 @@ import re
 from functools import cached_property
 from pathlib import Path
 
-from core.frameworks import DJANGO, LARAVEL, NEXTJS, Layout
+from core.frameworks import DJANGO, EXPRESS, LARAVEL, NESTJS, NEXTJS, VITE, Layout
 
 _MAX_CHARS = 1500
-_LANGUAGES = {DJANGO: {"python"}, LARAVEL: {"php"}, NEXTJS: {"javascript", "typescript"}}
+_JS = {"javascript", "typescript"}
+_LANGUAGES = {DJANGO: {"python"}, LARAVEL: {"php"}, NEXTJS: _JS, EXPRESS: _JS, NESTJS: _JS,
+              VITE: _JS}
 _ABOUT = {
     DJANGO: "Django project. The ORM parameterises queries (raw SQL and extra() do not), "
             "and templates escape output unless marked safe.",
@@ -23,6 +25,19 @@ _ABOUT = {
              "expressions do not), {{ }} escapes output and {!! !!} does not.",
     NEXTJS: "Next.js project. Route handlers, pages/api and server actions ('use server') "
             "can all be called directly by anyone over HTTP.",
+    EXPRESS: "Express application. Express itself adds no authentication, CSRF protection "
+             "or input validation; only middleware does.",
+    NESTJS: "NestJS application. Guards and pipes may be set on a method, its class, or "
+            "globally. Without a validation pipe, request data is not checked.",
+    VITE: "Front end built with Vite. This code normally runs in the visitor's browser, so "
+          "it cannot enforce access control and everything in it is visible to users. "
+          "Templates escape output except dangerouslySetInnerHTML, v-html and {@html}.",
+}
+_APP_WIDE = {
+    EXPRESS: ("Middleware and routers mounted in this project", r"\b(?:app|router|server)\.use\("),
+    NESTJS: ("Set globally in this project",
+             r"useGlobal(?:Guards|Pipes|Interceptors)\(|provide:\s*APP_(?:GUARD|PIPE)"
+             r"|\.use\(|enableCors\("),
 }
 
 
@@ -120,6 +135,18 @@ class _Project:
                     return f"{folder}{name} runs before matching requests:\n{text[:900]}"
         return ""
 
+    @cached_property
+    def app_wide(self) -> str:
+        title, pattern = _APP_WIDE[self.framework]
+        found = []
+        for p in sorted(self._files("*.[tj]s") + self._files("*.[cm]js")):
+            name = p.relative_to(self.root).as_posix()
+            if ".min." in name or ".test." in name or ".spec." in name:
+                continue
+            found += [f"{name}: {line.strip()[:160]}" for line in _read(p).splitlines()
+                      if re.search(pattern, line) and not line.lstrip().startswith("//")]
+        return f"{title}:\n" + "\n".join(found[:12]) if found else ""
+
     def facts(self, chunk: dict, rel: str, lines: list[str], handler: bool) -> str:
         out = [_ABOUT[self.framework]]
         if self.framework == DJANGO and handler:
@@ -140,6 +167,8 @@ class _Project:
                 out.append("Routes to this class:\n" + "\n".join(used[:10]))
         elif self.framework == NEXTJS and handler and self.next_middleware:
             out.append(self.next_middleware)
+        elif self.framework in _APP_WIDE and handler and self.app_wide:
+            out.append(self.app_wide)
         return "\n".join(out)[:_MAX_CHARS]
 
 

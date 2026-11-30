@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import (cache, callgraph, coverage, deps, diff, framework_context, framework_rules,
+from core import (cache, callgraph, components, coverage, deps, diff, framework_context, framework_rules,
                   frameworks, patches, secrets, suppress, verifier)
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
@@ -358,7 +358,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                        "by default. Turn on “Include test files” (--include-tests) "
                        "to scan them.")
         else:
-            message = "No supported source files found (.py, .js, .jsx, .ts, .tsx, .php)."
+            message = "No supported source files found (Python, JavaScript, TypeScript, Vue, Svelte, PHP)."
         empty = _empty_result(backend, model, skipped_total, started, message)
         empty["meta"].update(tests_meta)
         return empty
@@ -372,7 +372,9 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         from tools import semgrep_runner
         use_semgrep = semgrep_runner.available()
         jobs = [(str(p), file_langs[str(p)], tool) for p in source_files
-                for tool in _file_tools(file_langs[str(p)], use_semgrep)]
+                for tool in _file_tools(file_langs[str(p)], use_semgrep)
+                # ESLint cannot parse a component without its own plugins.
+                if not (tool == "ESLint" and components.is_component(p))]
         state.phase = "baselines"
         state.done, state.total = 0, len(jobs) + (1 if use_semgrep else 0)
         if not use_semgrep:

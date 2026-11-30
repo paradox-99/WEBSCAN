@@ -13,6 +13,7 @@ NestJS decorators such as `@Get()` or `@Body()`.
 import re
 from pathlib import Path
 
+from core import components
 from core.chunk_select import is_trivial_body, select
 from core.js_chunker import (
     _chunk_with_regex,
@@ -279,6 +280,10 @@ def chunk_with_tree_sitter(source: str, filepath: str,
 def extract_chunks(filepath: str) -> list[dict]:
     source = Path(filepath).read_text(encoding="utf-8")
     grammar = grammar_for(filepath)
+    if components.is_component(filepath):
+        source, grammar = components.script_of(source)
+        if not source.strip():
+            return []
     chunks, type_only = chunk_with_tree_sitter(source, filepath, grammar)
     if type_only:
         return []

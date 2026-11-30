@@ -12,12 +12,14 @@ import re
 from pathlib import Path, PurePosixPath
 
 DJANGO, LARAVEL, NEXTJS = "Django", "Laravel", "Next.js"
+EXPRESS, NESTJS, VITE = "Express", "NestJS", "Vite"
 
 # Generated or user-supplied folders, relative to the framework's own root.
 _SKIP = {
     DJANGO: ("staticfiles", "media"),
     LARAVEL: ("storage", "bootstrap/cache", "public/build", "public/vendor"),
     NEXTJS: (".vercel", ".turbo"),
+    EXPRESS: (), NESTJS: (), VITE: (),
 }
 
 # Where requests arrive and are authorised, relative to the framework's root.
@@ -27,10 +29,18 @@ _FIRST = {
     LARAVEL: re.compile(r"^(routes/|app/Http/|app/Models/|app/Policies/|app/Livewire/)"),
     NEXTJS: re.compile(r"^(src/)?(app/(.*/)?route\.[cm]?[jt]sx?$|pages/api/|middleware\.[jt]s$"
                        r"|proxy\.[jt]s$|(.*/)?actions?(\.[jt]sx?$|/))"),
+    EXPRESS: re.compile(r"(^|/)(routes?|controllers?|middlewares?)(/|\.[cm]?[jt]s$)"
+                        r"|^(src/)?(app|server|index)\.[cm]?[jt]s$"),
+    NESTJS: re.compile(r"\.(controller|guard|gateway|resolver|middleware|strategy)\.ts$"
+                       r"|^(src/)?main\.ts$"),
+    VITE: re.compile(r"(?!)"),            # a front end has no request handlers
 }
 
 _NEXT_CONFIG = re.compile(r"^next\.config\.[cm]?[jt]s$")
+_VITE_CONFIG = re.compile(r"^vite\.config\.[cm]?[jt]s$")
 _MARKERS = ("manage.py", "artisan", "composer.json", "package.json")
+# package.json dependencies that name a framework.
+_PACKAGES = (("next", NEXTJS), ("@nestjs/core", NESTJS), ("express", EXPRESS), ("vite", VITE))
 # How far below the scanned folder a project may start.
 _MAX_DEPTH = 3
 
@@ -62,10 +72,16 @@ def detect(files: list[str], read=None) -> list[tuple[str, str]]:
         elif read and name == "composer.json" and _json_requires(
                 read(rel), "laravel/framework", "require"):
             found.add((folder, LARAVEL))
-        elif read and name == "package.json" and _json_requires(
-                read(rel), "next", "dependencies", "devDependencies"):
-            found.add((folder, NEXTJS))
-    return sorted(found)
+        elif _VITE_CONFIG.match(name):
+            found.add((folder, VITE))
+        elif read and name == "package.json":
+            text = read(rel)
+            found.update((folder, framework) for package, framework in _PACKAGES
+                         if _json_requires(text, package, "dependencies", "devDependencies"))
+    # NestJS runs on Express, and its own rules are the ones that apply.
+    nest = {folder for folder, framework in found if framework == NESTJS}
+    return sorted((folder, framework) for folder, framework in found
+                  if not (framework in (EXPRESS, VITE) and folder in nest))
 
 
 def detect_dir(root: Path, skip_dirs: set[str]) -> list[tuple[str, str]]:
@@ -77,7 +93,7 @@ def detect_dir(root: Path, skip_dirs: set[str]) -> list[tuple[str, str]]:
         rel = Path(current).relative_to(root)
         dirs[:] = [] if len(rel.parts) >= _MAX_DEPTH else [d for d in dirs if d not in skip_dirs]
         files += [(rel / n).as_posix() for n in names
-                  if n in _MARKERS or _NEXT_CONFIG.match(n)]
+                  if n in _MARKERS or _NEXT_CONFIG.match(n) or _VITE_CONFIG.match(n)]
 
     def read(path: str) -> str | None:
         try:
