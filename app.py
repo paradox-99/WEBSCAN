@@ -269,6 +269,16 @@ def _options_from_form() -> ScanOptions:
     except ValueError:
         pass
     opts.diff_base = (request.form.get("diff") or "").strip() or None
+    try:
+        opts.max_calls = max(1, int(request.form["max_calls"]))
+    except (KeyError, ValueError):
+        pass                                   # blank: no cap
+    try:
+        folders = json.loads(request.form.get("folders") or "null")
+        if isinstance(folders, list):
+            opts.folders = [str(f) for f in folders]
+    except ValueError:
+        pass
     return opts
 
 
@@ -336,6 +346,31 @@ def _expire_prepared() -> None:
             _remove_workdir(str(_prepared.pop(k)["workdir"]))
 
 
+def _estimate(paths: list[str], opts: ScanOptions) -> dict:
+    return estimate_cost(paths, verify=opts.verify, use_cache=opts.use_cache,
+                         concurrency=opts.concurrency, rpm=opts.rpm,
+                         diff_base=opts.diff_base, include_tests=opts.include_tests,
+                         folders=opts.folders, max_calls=opts.max_calls)
+
+
+@app.route("/api/scan/prepare/<prepare_id>", methods=["POST"])
+def api_reprepare(prepare_id: str):
+    """Estimate staged files again, after the folders or the cap changed."""
+    with _live_lock:
+        prepared = _prepared.get(prepare_id)
+    if prepared is None:
+        return jsonify({"error": "That estimate has expired — start the scan again."}), 410
+    opts = _options_from_form()
+    opts.diff_base, opts.include_tests = prepared["diff"], prepared["tests"]
+    try:
+        est = _estimate(prepared["paths"], opts)
+    except Exception as exc:                           # noqa: BLE001
+        app.logger.exception("Estimate failed")
+        return jsonify({"error": f"Could not estimate this scan: {exc}"}), 500
+    return jsonify({"prepare_id": prepare_id, "target": prepared["label"],
+                    "rejected": prepared["rejected"], "estimate": est})
+
+
 @app.route("/api/scan/prepare", methods=["POST"])
 def api_prepare():
     """Stage the upload once and return a cost/time estimate per backend.
@@ -352,9 +387,7 @@ def api_prepare():
         _remove_workdir(str(workdir))
         return bad
     try:
-        est = estimate_cost(paths, verify=opts.verify, use_cache=opts.use_cache,
-                            concurrency=opts.concurrency, rpm=opts.rpm,
-                            diff_base=opts.diff_base, include_tests=opts.include_tests)
+        est = _estimate(paths, opts)
     except Exception as exc:                           # noqa: BLE001
         _remove_workdir(str(workdir))
         app.logger.exception("Estimate failed")
@@ -405,6 +438,8 @@ def api_scan():
 
     options = {
         "diff": opts.diff_base,
+        "folders": opts.folders,
+        "max_calls": opts.max_calls,
         "include_tests": opts.include_tests,
         "verify": opts.verify,
         "baselines": opts.baselines,
@@ -617,6 +652,11 @@ def api_compare():
     if base["target"] != head["target"]:
         warnings.append("These scans have different targets.")
     for which, row in (("earlier", base), ("later", head)):
+        limited = (row["result"].get("meta") or {}).get("coverage") or {}
+        if limited.get("functions"):
+            warnings.append(
+                f"The {which} scan did not analyse {len(limited['functions'])} functions, "
+                "so findings in them are left out of the comparison.")
         scope = (row["result"].get("meta") or {}).get("scope")
         if scope:
             warnings.append(

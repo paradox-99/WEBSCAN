@@ -17,7 +17,7 @@ all; it is limited by requests per day instead.
 """
 import os
 
-from core import cache, history
+from core import cache, coverage, history
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import available_backends
 from core.diff import changed_lines
@@ -74,7 +74,9 @@ def _calibration(backend: str, model: str) -> dict:
     d = dict(_DEFAULTS.get(backend, _DEFAULTS["gemini"]))
     d["calibrated_from"] = 0
     metas = [m for m in history.recent_meta(model)
-             if (m.get("usage") or {}).get("scan", {}).get("calls")]
+             if (m.get("usage") or {}).get("scan", {}).get("calls")
+             # A capped scan verifies less than usual; it would skew the ratio.
+             and not (m.get("coverage") or {}).get("max_calls")]
     if not metas:
         return d
     s = {k: sum(m["usage"]["scan"][k] for m in metas)
@@ -97,9 +99,12 @@ def _calibration(backend: str, model: str) -> dict:
 
 
 def _one(backend: str, model: str, chunks: list[dict], verify: bool,
-         use_cache: bool, concurrency: int, rpm: int) -> dict:
-    billable = [c for c in chunks
-                if not (use_cache and cache.get(scan_cache_key(c, model)) is not None)]
+         use_cache: bool, concurrency: int, rpm: int, max_calls: int | None = None) -> dict:
+    def cached(c: dict) -> bool:
+        return use_cache and cache.get(scan_cache_key(c, model)) is not None
+
+    chunks, left, _ = coverage.within_budget(chunks, max_calls, verify, cached)
+    billable = [c for c in chunks if not cached(c)]
     cal = _calibration(backend, model)
 
     prompt_chars = sum(len(build_scan_prompt(c, c["language"])) for c in billable)
@@ -108,6 +113,8 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
 
     scan_calls = len(billable)
     verify_calls = round(scan_calls * cal["verify_per_call"]) if verify else 0
+    if max_calls is not None:
+        verify_calls = min(verify_calls, max_calls - scan_calls)
     avg_code = code_tokens / scan_calls if scan_calls else 0
     in_verify = verify_calls * cal.get("in_verify", avg_code + _VERIFY_OVERHEAD_TOKENS)
 
@@ -133,6 +140,7 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
     return {
         "backend": backend, "model": model,
         "functions": len(chunks), "cached": len(chunks) - scan_calls,
+        "over_budget": len(left),
         "scan_calls": scan_calls, "verify_calls": verify_calls,
         "tokens_in": tokens_in, "tokens_out": tokens_out,
         "tokens_total": tokens_in + tokens_out,
@@ -145,7 +153,8 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
 
 def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
              concurrency: int = 6, rpm: int = 30, diff_base: str | None = None,
-             include_tests: bool = False) -> dict:
+             include_tests: bool = False, folders: list[str] | None = None,
+             max_calls: int | None = None) -> dict:
     """Estimate for every backend that has an API key configured.
 
     With `diff_base`, only functions changed since that git ref are counted,
@@ -153,8 +162,9 @@ def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
     changes = changed_lines(paths, diff_base) if diff_base else None
     g = gather(paths, only=changes["lines"] if changes else None,
                include_tests=include_tests)
+    chosen, outside = coverage.in_folders(g["chunks"], g["source_files"], folders)
     per_backend = [
-        _one(b["backend"], b["model"], g["chunks"], verify, use_cache, concurrency, rpm)
+        _one(b["backend"], b["model"], chosen, verify, use_cache, concurrency, rpm, max_calls)
         for b in available_backends() if b["configured"]
     ]
     return {
@@ -163,6 +173,8 @@ def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
         "files_skipped": g["skipped"],
         "tests_skipped": g["tests_skipped"],
         "functions": len(g["chunks"]),
+        "outside_folders": len(outside),
+        "folders": coverage.folders(g["chunks"], g["source_files"]),
         "parse_errors": g["parse_errors"][:5],
         "verify": verify,
         "diff": None if not changes else {

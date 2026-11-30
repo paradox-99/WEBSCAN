@@ -98,6 +98,14 @@ def _in_scope(f: dict, scope: dict) -> bool:
     return any(_same_file(f.get("file", ""), sfile) for sfile in scope.get("files", []))
 
 
+def _unanalysed(f: dict, coverage: dict) -> bool:
+    """Is this finding in code a limited scan never sent to the model?"""
+    fn, line = f.get("function") or "", f.get("line") or 0
+    return any(_same_file(f.get("file", ""), file)
+               and ((fn and fn == name) or (start is not None and start <= line <= end))
+               for file, name, start, end in coverage.get("functions", []))
+
+
 def _active(f: dict) -> bool:
     """Actionable: not dismissed by verification, not marked a false positive."""
     return f.get("confidence") != DISMISSED and not f.get("suppressed")
@@ -125,6 +133,12 @@ def compare(base: dict, head: dict) -> dict:
     for scope in scopes:
         base_f = [f for f in base_f if _in_scope(f, scope)]
         head_f = [f for f in head_f if _in_scope(f, scope)]
+
+    # Likewise for folder and call limits: compare only code both scans saw.
+    limits = [x for x in ((r.get("meta") or {}).get("coverage") for r in (base, head)) if x]
+    for limit in limits:
+        base_f = [f for f in base_f if not _unanalysed(f, limit)]
+        head_f = [f for f in head_f if not _unanalysed(f, limit)]
 
     # Same for test files: if either scan skipped them, their findings in the
     # other are "not scanned", not fixed or new. Scans made before tests were
@@ -208,6 +222,6 @@ def compare(base: dict, head: dict) -> dict:
         "new_high": sum(1 for it in items if it["diff"] == "new" and _active(it)
                         and it.get("severity") == "High"),
     }
-    summary["partial"] = bool(scopes)
+    summary["partial"] = bool(scopes or limits)
     summary["tests_excluded"] = tests_excluded
     return {"items": items, "summary": summary}

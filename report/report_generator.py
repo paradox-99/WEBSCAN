@@ -164,10 +164,24 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
         ["Tokens used", str(meta.get("tokens_total", 0))],
         ["Served from cache", str(meta.get("cache_hits", 0))],
     ]
+    limited = meta.get("coverage") or {}
+    if limited:
+        summary_rows[3:3] = [
+            ["Functions NOT analysed", str(len(limited.get("functions", [])))],
+            ["Findings not verified (call cap)", str(limited.get("unverified", 0))],
+        ]
     tbl = Table(summary_rows, colWidths=[8 * cm, 8 * cm])
     tbl.setStyle(_table_style())
     story.append(tbl)
     story.append(Spacer(1, 0.5 * cm))
+    if limited.get("files"):
+        files = limited["files"]
+        shown = ", ".join(files[:40]) + (f" and {len(files) - 40} more" if len(files) > 40 else "")
+        story.append(Paragraph(
+            "<b>This is a partial scan.</b> The model did not analyse some code, so it may "
+            f"hold vulnerabilities this report does not list. Files affected: {_esc(shown)}",
+            styles["Body"]))
+        story.append(Spacer(1, 0.4 * cm))
 
     # ── Findings index ────────────────────────────────────────────────────────
     if active:
@@ -202,7 +216,7 @@ def generate_scan_report(result: dict, output_path: str = "webscan_report.pdf",
     if not active:
         story.append(Spacer(1, 0.3 * cm))
         story.append(Paragraph(
-            "No actionable vulnerabilities were found in the scanned code.",
+            "No actionable vulnerabilities were found in the analysed code.",
             styles["Body"]))
 
     for n, f in enumerate(active, 1):

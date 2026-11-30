@@ -317,6 +317,10 @@
       <label for="show-estimate">Show cost estimate first</label>
     </div>
     <div class="opt">
+      <label for="max-calls">Max model calls</label>
+      <input type="number" id="max-calls" min="1" placeholder="no limit" style="width:92px">
+    </div>
+    <div class="opt">
       <label for="concurrency">Parallel</label>
       <input type="number" id="concurrency" min="1" max="24" value="8" style="width:58px">
     </div>
@@ -333,6 +337,14 @@
 <div class="card" id="estimate">
   <h2>Before you scan <span class="sub" id="est-target"></span></h2>
   <div class="esum" id="est-summary"></div>
+  <details id="est-folders" style="margin:8px 0">
+    <summary id="est-folders-title" style="cursor:pointer"></summary>
+    <div style="margin:6px 0">
+      <button class="btn btn-ghost" id="folders-all" type="button">All</button>
+      <button class="btn btn-ghost" id="folders-none" type="button">None</button>
+    </div>
+    <div id="est-folder-list" style="max-height:220px;overflow:auto;font-size:.83rem"></div>
+  </details>
   <table class="etable">
     <thead><tr><th></th><th>Model</th><th>Model calls</th><th>Tokens</th>
                <th>Est. cost</th><th>Est. time</th></tr></thead>
@@ -553,6 +565,8 @@ function scanOptions(fd, backend){
   fd.append('deps',     $('check-deps').checked);
   fd.append('backend',  backend || $('backend').value);
   fd.append('concurrency', $('concurrency').value);
+  fd.append('max_calls', $('max-calls').value);
+  if (folderSel) fd.append('folders', JSON.stringify(folderSel));
   return fd;
 }
 
@@ -578,6 +592,8 @@ function sourceForm(){
 // ── Estimate ──────────────────────────────────────────────────────────────────
 let prepared = null;    // {prepare_id, target, estimate}
 let estPick = null;     // backend chosen in the estimate table
+let folderSel = null;   // folders the model should analyse; null = all
+let estSeq = 0;
 const SKIP_KEY = 'webscan.skipEstimate';
 $('show-estimate').checked = localStorage.getItem(SKIP_KEY) !== '1';
 $('show-estimate').addEventListener('change', e=>
@@ -604,6 +620,7 @@ async function startScan(){
   await picking;
   const fd = sourceForm();
   if (!fd) return;
+  folderSel = null;                  // folders belong to the previous pick
   if (!$('show-estimate').checked) return launch(scanOptions(fd));
 
   $('scan-btn').disabled = true;
@@ -638,7 +655,8 @@ function renderEstimate(){
     ${cachedAll ? 'Everything is cached — this scan costs nothing.' :
       'Cached functions are free; the rest cost one model call each' +
       (e.verify ? ', plus a verification call per finding.' : '.')}`);
-  $('est-go').disabled = !e.backends.length;
+  $('est-go').disabled = !e.backends.length || (folderSel && !folderSel.length);
+  renderFolders(e);
   $('estimate').style.display = 'block';
   if (!e.backends.length){
     $('est-rows').innerHTML = '<tr><td colspan="6" class="hint">No model is available — add an API key to .env, or start Ollama for a local model.</td></tr>';
@@ -664,12 +682,61 @@ function renderEstimate(){
       <td class="num">${b.scan_calls + b.verify_calls ? fmtTime(b.seconds) : 'instant'}</td>
     </tr>`;
   }).join('');
-  $('est-notes').innerHTML = `Estimates, not quotes: the number of findings — and so of
+  const picked_ = e.backends.find(b=> b.backend === estPick);
+  const missed = (e.outside_folders || 0) + (picked_.over_budget || 0);
+  const warn = missed ? `<div class="note note-warn"><b>Partial scan:</b> ${missed} of ${e.functions}
+    functions will not be analysed by the model${e.outside_folders ? ` · ${e.outside_folders} outside the chosen folders` : ''}${picked_.over_budget ? ` · ${picked_.over_budget} over the call limit (riskiest go first)` : ''}.
+    Secrets, dependency and rule checks still cover the whole project.</div>` : '';
+  $('est-notes').innerHTML = `${warn}Estimates, not quotes: the number of findings — and so of
     verification calls — is only known after the scan. Free-tier API keys are not billed
     (they have daily request limits instead). Prices change; override them with
     <code>WEBSCAN_PRICE_&lt;BACKEND&gt;="in,out"</code> in <code>.env</code>.`;
   $('estimate').scrollIntoView({behavior:'smooth', block:'nearest'});
 }
+
+function renderFolders(e){
+  const rows = e.folders || [];
+  $('est-folders').style.display = rows.length > 1 ? 'block' : 'none';
+  const on = f => !folderSel || folderSel.includes(f);
+  $('est-folders-title').textContent =
+    `Folders to analyse (${rows.filter(r=>on(r.folder)).length} of ${rows.length})`;
+  $('est-folder-list').innerHTML = rows.map(r=>`<label style="display:block">
+    <input type="checkbox" data-folder="${esc(r.folder).replace(/"/g,'&quot;')}" ${on(r.folder)?'checked':''}>
+    ${r.folder === '.' ? '(top folder)' : esc(r.folder)}
+    <span class="hint">${r.functions} function${r.functions===1?'':'s'} in ${r.files} file${r.files===1?'':'s'}</span>
+  </label>`).join('');
+}
+
+async function reEstimate(){
+  if (!prepared) return;
+  const seq = ++estSeq;
+  $('est-go').disabled = true;
+  try{
+    const res = await fetch(`/api/scan/prepare/${prepared.prepare_id}`,
+                            {method:'POST', body: scanOptions(new FormData(), estPick)});
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Could not estimate the scan');
+    if (seq !== estSeq || !prepared) return;
+    prepared = body;
+    renderEstimate();
+  }catch(err){
+    alert(err.message);
+  }
+}
+
+function chooseFolders(){
+  const boxes = Array.from($('est-folder-list').querySelectorAll('input'));
+  const chosen = boxes.filter(b=>b.checked).map(b=>b.dataset.folder);
+  folderSel = chosen.length === boxes.length ? null : chosen;
+  reEstimate();
+}
+$('est-folder-list').addEventListener('change', chooseFolders);
+[['folders-all', true], ['folders-none', false]].forEach(([id, value])=>
+  $(id).addEventListener('click', ()=>{
+    $('est-folder-list').querySelectorAll('input').forEach(b=> b.checked = value);
+    chooseFolders();
+  }));
+$('max-calls').addEventListener('change', reEstimate);
 
 $('est-rows').addEventListener('click', e=>{
   const row = e.target.closest('tr.pick');
@@ -1024,6 +1091,21 @@ function render(){
 
 function renderProblems(){
   const p = data.problems || {}, out = [];
+  const c = (data.meta || {}).coverage;
+  if (c){
+    const why = [
+      c.outside_folders ? `${c.outside_folders} outside the chosen folders` : '',
+      c.over_budget ? `${c.over_budget} over the limit of ${c.max_calls} model calls` : '',
+      c.failed ? `${c.failed} where the model call failed` : '',
+    ].filter(Boolean).join(' · ');
+    const missed = c.functions.length;
+    out.push(`<div class="note note-warn"><b>Partial scan</b>${missed
+      ? ` — ${missed} of ${c.functions_total} functions were not analysed (${why}).` : ''}
+      ${c.unverified ? ` ${c.unverified} finding(s) were not verified because of the call limit.` : ''}
+      ${c.files.length ? `<details><summary>${c.files.length} file(s) with code not analysed</summary><ul>${
+        c.files.slice(0,200).map(f=>`<li>${esc(f)}</li>`).join('')}${
+        c.files.length > 200 ? `<li>… and ${c.files.length-200} more (see the JSON export)</li>` : ''}</ul></details>` : ''}</div>`);
+  }
   if (p.api_errors && p.api_errors.length){
     out.push(`<div class="note note-err"><b>Model errors during the scan</b><ul>${
       p.api_errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`);
@@ -1112,7 +1194,9 @@ function renderList(){
     box.innerHTML = `<div class="empty">
       <div class="big">${anyFindings ? 'Nothing matches these filters' : 'No vulnerabilities found'}</div>
       <div>${anyFindings ? 'Try widening the severity or confidence filters above.'
-        : 'WEBSCAN analysed every function and did not flag anything actionable.'}</div></div>`;
+        : (data.meta.coverage || {}).functions?.length
+          ? 'Nothing was flagged in the code that was analysed. Some code was not analysed — see the note above.'
+          : 'WEBSCAN analysed every function and did not flag anything actionable.'}</div></div>`;
     return;
   }
 

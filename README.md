@@ -60,6 +60,19 @@ repository (`backend/`, `frontend/`). The estimate and results name what was fou
 "First" is the order of analysis, so request-handling code is covered even if a
 scan is cancelled or runs out of quota. Everything else is still scanned.
 
+### Limiting a large scan
+
+- **Folders:** the cost estimate lists the project's folders. Untick the ones the model
+  should skip.
+- **Max model calls:** a cap on billed calls. Cached functions are free, so scanning
+  again with the same cap gets further into the project. A quarter of the cap is kept
+  for verification, most severe findings first. Retries are not counted.
+
+Functions are analysed in risk order: request handlers, then code touching a database,
+file, shell, network or credential, then the rest. Both limits apply to the model only;
+the secrets, dependency and rule-based checks still cover everything. Results are marked
+as partial, list what was not analysed, and comparisons leave that code out.
+
 ## Scanning only changed code
 
 In the web UI, fill in **only changed since…** next to the path (path scans of a
@@ -392,6 +405,7 @@ accept both kinds.
 | `core/estimate.py` | Pre-scan cost and time estimate |
 | `core/intake.py` | Which uploaded files are kept |
 | `core/frameworks.py` | Django / Laravel / Next.js detection |
+| `core/coverage.py` | Folder and call limits, risk order |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |

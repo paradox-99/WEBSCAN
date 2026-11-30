@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, callgraph, deps, diff, frameworks, patches, secrets, suppress, verifier
+from core import cache, callgraph, coverage, deps, diff, frameworks, patches, secrets, suppress, verifier
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import _SKIP_DIRS as SKIP_DIRS
@@ -58,6 +58,10 @@ class ScanOptions:
     diff_base: str | None = None
     # Test files (core.paths.is_test_path) are skipped unless this is set.
     include_tests: bool = False
+    # Send the model only functions in these folders (core.coverage labels),
+    # and make at most this many model calls. None means no limit.
+    folders: list[str] | None = None
+    max_calls: int | None = None
     # Show the verifier the project functions a flagged function calls and
     # the ones that call it (core.callgraph). Budget in characters; 0 = off.
     call_context: bool = os.getenv("WEBSCAN_CALL_CONTEXT", "1").lower() not in ("0", "false", "no")
@@ -267,6 +271,9 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
             except Exception:                  # not scanned: no parse error to report
                 pass
 
+    # Riskiest functions first. The sort is stable, so files keep their order.
+    chunks.sort(key=lambda c: coverage.risk(c, priority))
+
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
             "layouts": layouts,
             "tests_skipped": tests_skipped,
@@ -428,6 +435,14 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
         state.phase, state.current = "dependencies", ""
         deps_result = deps.check(manifests)
 
+    # ── 3d. What the model will see (all of it, unless limited) ───────────────
+    chunks, outside = coverage.in_folders(chunks, source_files, opts.folders)
+    chunks, over_budget, billed_scans = coverage.within_budget(
+        chunks, opts.max_calls, opts.verify,
+        lambda c: opts.use_cache and cache.get(scan_cache_key(c, model)) is not None)
+    calls_left = None if opts.max_calls is None else opts.max_calls - billed_scans
+    unverified = 0
+
     # ── 4. LLM analysis (concurrent) ──────────────────────────────────────────
     state.phase = "analyzing"
     state.done, state.total = 0, len(chunks)
@@ -487,6 +502,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     # Functions the model never judged. A CI run must not mistake "every call
     # failed" for "no vulnerabilities", so this is reported in meta.
     functions_failed = 0
+    failed: list[dict] = []
     with ThreadPoolExecutor(max_workers=max(1, opts.concurrency)) as pool:
         futures = {pool.submit(analyse_one, c): c for c in chunks}
         for fut in as_completed(futures):
@@ -497,6 +513,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                 outcome = fut.result()
             except Exception as exc:
                 functions_failed += 1
+                failed.append(chunk)
                 api_errors.append(f"{chunk['name']}: {exc}")
                 continue
             if outcome is None:
@@ -504,6 +521,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             found, error = outcome
             if error:
                 functions_failed += 1
+                failed.append(chunk)
                 msg = error.lstrip("⚠ ")
                 if msg not in api_errors:
                     api_errors.append(msg)
@@ -551,6 +569,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     # ── 5b. False-positive marks and webscan-ignore comments ──────────────────
     suppress.apply({"findings": findings}, opts.suppressions)
     to_verify = [f for f in findings if not f.get("suppressed")]
+    # Under a call cap, the most severe findings are verified first.
+    to_verify.sort(key=lambda f: _SEVERITY_ORDER.get(f.get("severity"), 5))
 
     # ── 6. Verification pass ──────────────────────────────────────────────────
     if opts.verify and to_verify:
@@ -573,7 +593,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                                          opts.call_context_chars)
 
         def verify_one(f: dict):
-            nonlocal cache_hits
+            nonlocal cache_hits, calls_left, unverified
             if state.cancelled.is_set():
                 return
             context, used = related(f)
@@ -588,6 +608,14 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                     with lock:
                         cache_hits += 1
                     verifier.apply_verdict(f, hit, bool(f["corroborated_by"]), used)
+                    return
+            if calls_left is not None:
+                with lock:
+                    allowed = calls_left > 0
+                    calls_left -= allowed
+                    unverified += not allowed
+                if not allowed:
+                    f["confidence"] = CONFIRMED if f["corroborated_by"] else UNCERTAIN
                     return
             verdict, in_tok, out_tok = verifier.verify_finding(
                 f, f["code"], f["language"], backend, model, limiter, context)
@@ -674,6 +702,25 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     duration = time.time() - started
 
     stats = _stats(findings, chunks, source_files)
+    limited = None
+    if outside or over_budget or failed or unverified:
+        missed = outside + over_budget + failed
+        limited = {
+            "functions_total": len(chunks) + len(outside) + len(over_budget),
+            "outside_folders": len(outside),
+            "over_budget": len(over_budget),
+            "failed": len(failed),
+            "unverified": unverified,
+            "max_calls": opts.max_calls,
+            "folders": opts.folders,
+            "files": sorted({_relpath(c["file"], roots) for c in missed}),
+            # So a comparison does not report unanalysed code as fixed. A
+            # top-level chunk spans its file, so it has no line range here.
+            "functions": [[_relpath(c["file"], roots), c["name"],
+                           None if c.get("lines") is not None else c["start_line"],
+                           None if c.get("lines") is not None else c["end_line"]]
+                          for c in missed],
+        }
     # Second application covers the rule-based-only findings added above and
     # recomputes stats so suppressed findings are not counted as actionable.
     suppress.apply({"findings": findings, "stats": stats}, opts.suppressions)
@@ -691,6 +738,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "deps": deps_meta,
             "files_scanned": len(source_files),
             "frameworks": detected,
+            "coverage": limited,
             "files_skipped": skipped_total,
             **tests_meta,
             "functions_analysed": len(chunks),
