@@ -46,117 +46,7 @@ and says what is missing.
 
 ---
 
-## Command line
-
-```bash
-python cli.py scan src/                           # text report in the terminal
-python cli.py scan . -o webscan.sarif -o report.pdf
-python cli.py scan . --fail-on medium -q          # CI gate: exit 1 on medium+
-python cli.py scan . --diff main                  # only code changed since main
-python cli.py scan . -o fixes.patch && git apply fixes.patch   # apply the suggested fixes
-python cli.py scan . --backend ollama --no-deps   # local model: no code sent anywhere
-python cli.py estimate src/                       # cost and time, no scan
-```
-
-| Option | Meaning |
-|---|---|
-| `-o [FORMAT:]PATH` | Write a report; format from the extension (`.sarif` `.json` `.md` `.patch` `.pdf` `.txt`) or explicit, e.g. `markdown:$GITHUB_STEP_SUMMARY`. Repeatable. |
-| `-f text\|json\|sarif\|markdown\|patch\|none` | What to print on stdout (default `text`; `-v` adds descriptions, fixes and patches). `-f patch` prints only the patch, so it can be piped to `git apply`. |
-| `--fail-on high\|medium\|low\|none` | Exit 1 if any actionable finding is at least this severe (default `high`). |
-| `--min-confidence confirmed\|likely\|uncertain` | Drop findings below this confidence (also limits what goes into a `.patch`). |
-| `--backend gemini\|groq\|deepseek\|ollama`, `--model` | Pick the model for this run. |
-| `--no-verify`, `--no-baselines`, `--no-cache` | Skip the verification pass, the Semgrep/Bandit cross-check, or the cache. |
-| `--no-secrets`, `--no-deps` | Skip the hard-coded secrets check, or the vulnerable-dependency check. |
-| `--no-call-context` | Verify each finding without showing the model the functions it calls and is called from. |
-| `--include-tests` | Also scan test files, which are skipped by default (see below). |
-| `--no-history` | Don't save the scan to history (and don't apply false-positive marks from the UI). |
-| `--repo-root DIR` | SARIF paths are made relative to this (default: current directory). |
-| `--diff REF` | Only functions changed since a git branch, tag or commit (see [Scanning only changed code](#scanning-only-changed-code)). Works with `estimate` too. |
-
-**Exit codes:** `0` nothing at or above `--fail-on` · `1` findings at or above it ·
-`2` error, or an **incomplete** scan — if any function couldn't be analysed (rate
-limit, quota) the run fails rather than passing with missing results; add
-`--allow-incomplete` to accept partial results. Ctrl-C cancels cleanly.
-
-CLI scans are saved to the same history as the web UI, so you can open, compare and
-mark them there. `webscan-ignore` comments and false-positive marks apply as usual.
-
----
-
-## GitHub Action
-
-Scan every push and pull request; findings show up in the repository's **Security →
-Code scanning** tab, inline on pull requests, and in the job summary.
-
-```yaml
-# .github/workflows/webscan.yml
-name: WEBSCAN
-on:
-  push: { branches: [main] }
-  pull_request:
-permissions:
-  contents: read
-  security-events: write
-  actions: read
-jobs:
-  webscan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: paradox-99/WEBSCAN@main
-        with:
-          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
-          fail-on: high
-```
-
-Add the key under **Settings → Secrets and variables → Actions**. A full example is in
-[`examples/webscan-workflow.yml`](examples/webscan-workflow.yml).
-
-| Input | Default | |
-|---|---|---|
-| `path` | `.` | Files or directories to scan, space-separated. |
-| `backend` / `model` | `gemini` / its default | Model to use. |
-| `gemini-api-key` / `groq-api-key` / `deepseek-api-key` | | Key for the chosen backend, from a secret. |
-| `diff-base` | `auto` | `auto`: pull requests scan only their changes, pushes scan everything. `none`: always everything. Or a branch, tag or commit. |
-| `fail-on` | `high` | Fail the job on findings at least this severe (`none` never fails). |
-| `min-confidence` | `uncertain` | Drop findings below this confidence. |
-| `verify` / `baselines` | `true` | Verification pass / Semgrep and Bandit cross-check. |
-| `secrets` / `dependencies` | `true` | Hard-coded secrets check / vulnerable-dependency check. |
-| `include-tests` | `false` | Also scan test files. |
-| `upload-sarif` | `true` | Upload to code scanning. |
-| `cache` | `true` | Keep model results between runs, so each run only pays for changed functions. |
-| `rpm`, `concurrency` | `30`, `6` | Raise `rpm` on a paid key. |
-| `allow-incomplete` | `false` | Don't fail when some functions couldn't be analysed. |
-
-Outputs: `sarif-file`, and `exit-code` (`0`, `1`, `2`, or `skipped`).
-
-Notes:
-
-- Results are uploaded before the job fails, so a failing run still shows its alerts.
-- Pull requests from forks don't receive secrets; the scan is then **skipped with a
-  warning** instead of failing every outside contribution.
-- Code scanning is free on public repositories; private repositories need GitHub
-  Code Security. With `upload-sarif: false` the job summary and the SARIF file
-  (e.g. via `actions/upload-artifact`) still work anywhere.
-- Alerts are keyed on file, function and kind of issue, not line number, so an
-  alert survives edits elsewhere in the file instead of closing and reopening.
-- `webscan-ignore` comments are reported to code scanning as in-source
-  suppressions.
-- On pull requests only the PR's changed functions are scanned (`diff-base: auto`),
-  which keeps PR runs fast and cheap; pushes to `main` still scan everything. The
-  default shallow checkout is fine — the action fetches the base commit itself.
-  Changed-code results go to their own code scanning category
-  (`webscan-changed-code`), so a partial scan is never compared with a full one
-  and code it didn't look at doesn't show up as "fixed".
-
----
-
 ## Scanning only changed code
-
-```bash
-python cli.py scan . --diff main          # CLI
-python cli.py estimate . --diff main      # what that would cost
-```
 
 In the web UI, fill in **only changed since…** next to the path (path scans of a
 git checkout only — uploads have no history to diff).
@@ -187,8 +77,8 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    chunks of their own, marked as request handlers. One- and two-line functions are
    analysed too, except trivial ones (getters, stubs, `return self.x`) and inline callbacks
    already inside a larger function. TypeScript files holding only types, and `.d.ts`
-   stubs, are skipped. So are **test files** unless you ask for them ("Include test files",
-   `--include-tests`): `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` / `*.spec.*` /
+   stubs, are skipped. So are **test files** unless you ask for them ("Include test files"):
+   `test_*.py`, `*_test.py`, `conftest.py`, `*.test.*` / `*.spec.*` /
    `*.cy.*`, `*Test.php`, and anything under `tests/`, `__tests__/`, `spec/`, `e2e/`,
    `cypress/` or `__mocks__/`. Tests are not deployed, are full of fake secrets, and are often
    half a project's functions. Pointing a scan at a tests folder or file scans it anyway.
@@ -241,9 +131,9 @@ looks at the functions it covered, so everything it skipped isn't reported as fi
    `foo()` in the same file, `self.foo()` / `this.foo()` / `$this->foo()` in the same
    class, `utils.foo()` in `utils.py`, `this.userService.find()` in `UserService` — and
    ambiguous names are left out rather than guessed. Up to 4 callees and 3 callers are
-   shown, within `WEBSCAN_CALL_CONTEXT_CHARS`. A `--diff` scan still indexes the
+   shown, within `WEBSCAN_CALL_CONTEXT_CHARS`. A changed-code scan still indexes the
    unchanged files, since changed code often calls into them.
-8. **Report** — results in the browser, plus PDF, JSON, SARIF and patch export.
+8. **Report** — results in the browser, plus PDF, JSON and patch export.
 
 ### Confidence levels
 
@@ -270,11 +160,7 @@ still stands.
   _file_**, which edits the file in place. It refuses if the code has changed since the
   scan, and says so if the patch is already in. Uploaded files are deleted after their
   scan, so for uploads, download the patch and `git apply` it in your checkout.
-- **On the command line**, `-o fixes.patch` writes every reported finding's patch as one
-  file, with paths relative to `--repo-root`, ready for `git apply`. Overlapping edits in
-  the same file keep only the most severe one.
-- **In SARIF**, patches are included as `fixes`. **In the PDF**, they appear under each
-  finding.
+- **In the PDF**, they appear under each finding.
 
 Patches are model output. Review them like any other change, and re-scan afterwards.
 
@@ -327,8 +213,8 @@ nothing. Smaller models miss more and flag more noise than the cloud ones, so ke
 verification on.
 
 Two other checks touch the network, though neither sends code. The dependency check
-sends package names and versions to api.osv.dev; turn it off with `--no-deps` (or the
-option in the UI) when even those are private. Semgrep downloads its rules; point
+sends package names and versions to api.osv.dev; turn it off with the option in the UI
+(or `WEBSCAN_DEPS=0`) when even those are private. Semgrep downloads its rules; point
 `WEBSCAN_SEMGREP_CONFIG` at local rule files to avoid that.
 
 ### Tuning
@@ -477,8 +363,6 @@ accept both kinds.
 | Path | What it is |
 |---|---|
 | `app.py` | Flask web interface and scan-job API |
-| `cli.py` | Command line (`scan`, `estimate`) |
-| `action.yml` | GitHub Action |
 | `templates/index.html` | The UI |
 | `core/scanner.py` | Scan orchestration: chunk → analyse → corroborate → verify |
 | `core/llm_analyzer.py` | Prompting, multi-backend dispatch, retry/backoff |
@@ -498,4 +382,3 @@ accept both kinds.
 | `core/chunk_select.py`, `core/js_top_level.py` | Which functions and top-level code get a model call |
 | `tools/` | Semgrep, Bandit, ESLint and PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
-| `report/formats.py` | SARIF, Markdown and terminal output |
