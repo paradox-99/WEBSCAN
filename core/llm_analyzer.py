@@ -100,6 +100,22 @@ def model_choices(backend: str, installed: list[str] | None = None) -> list[str]
     return list(dict.fromkeys(n for n in names if n))
 
 
+def plan_of(backend: str, model: str) -> str:
+    """How a model is usually paid for: "local", "free-tier" or "paid".
+
+    A guess for the picker, not a fact about the account: no API says which plan
+    a key is on, and providers change their terms. <BACKEND>_PLAN=free|paid in
+    .env states it."""
+    if backend == "ollama":
+        return "local"
+    stated = os.getenv(f"{backend.upper()}_PLAN", "").strip().lower()
+    if stated in ("free", "paid"):
+        return "free-tier" if stated == "free" else "paid"
+    if backend == "groq" or (backend == "gemini" and "flash" in model):
+        return "free-tier"
+    return "paid"
+
+
 def _list_models(backend: str) -> list[str]:
     """Model names the API key may use. Sends the key and nothing else."""
     if backend == "gemini":
@@ -146,6 +162,7 @@ def available_backends() -> list[dict]:
 
     def add(backend: str, model: str, reason: str | None) -> None:
         out.append({"backend": backend, "model": model, "configured": reason is None,
+                    "plan": plan_of(backend, model),
                     "reason": reason, "local": backend == "ollama",
                     "default": backend == _BACKEND and model == _DEFAULT_MODEL_FOR[backend]})
 

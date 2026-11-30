@@ -4,7 +4,7 @@ An LLM-powered vulnerability scanner for **Python, JavaScript, TypeScript, and P
 source code function by function — no build step, no taint engine — and returns each
 finding with a severity, an OWASP Top 10 category, a plain-English explanation, and a
 concrete fix, usually as a patch you can apply in one click. It runs on a cloud model or
-on a local one through [Ollama](https://ollama.com), so private code never leaves your machine.
+on a local one through [Ollama](https://ollama.com), which keeps your code on your machine.
 
 Alongside the model it runs [Semgrep](https://semgrep.dev) as a rule-based cross-check,
 looks for **hard-coded secrets** in code and config files, and checks lockfiles for
@@ -13,6 +13,16 @@ looks for **hard-coded secrets** in code and config files, and checks lockfiles 
 Unlike a pure signature scanner, it catches logic-level bugs that have no syntactic
 pattern: a login route that never checks the password, a JWT verified with the wrong
 algorithm, an object built straight from user input.
+
+> **Run it locally, and know where your code goes.** See
+> [Privacy and security](#privacy-and-security).
+
+![The scan setup page](docs/images/setup.png)
+![The cost estimate](docs/images/estimate.png)
+![Scan results](docs/images/results.png)
+
+*Screenshots use a made-up demo project. The model's findings in them are scripted, not real
+model output; the rule-based checks are real.*
 
 ---
 
@@ -224,13 +234,13 @@ if you use Ollama. `.env` is git-ignored, so your keys stay local.
 LLM_BACKEND=gemini
 
 GEMINI_API_KEY=...
-LLM_MODEL=gemini-3.5-flash-lite      # fast + cheap, good default
+LLM_MODEL=gemini-3.5-flash-lite      # the default
 
 GROQ_API_KEY=...
-GROQ_MODEL=openai/gpt-oss-120b       # strongest precision in our testing
+GROQ_MODEL=openai/gpt-oss-120b
 
 DEEPSEEK_API_KEY=...
-DEEPSEEK_MODEL=deepseek-v4-pro       # highest recall, ~4x slower and pricier
+DEEPSEEK_MODEL=deepseek-v4-pro       # a reasoning model: slower, with longer replies
 ```
 
 You can switch models per scan from the **Model** dropdown without editing `.env`. It
@@ -243,10 +253,32 @@ To change what is offered, list model names in `.env`: `GEMINI_MODELS`, `GROQ_MO
 model by default. A `WEBSCAN_PRICE_<BACKEND>` override applies to that backend's
 default model only.
 
+### Free and paid models
+
+The dropdown labels each model **Free · local**, **Free tier** or **Paid**. The label is a
+guess about how the provider usually charges, not about your account: no API reports which
+plan a key is on, and terms change. Set `GEMINI_PLAN`, `GROQ_PLAN` or `DEEPSEEK_PLAN` to
+`free` or `paid` to correct it. Prices shown are list prices, which apply if you are billed.
+Check the current terms:
+[Gemini](https://ai.google.dev/gemini-api/docs/pricing),
+[Groq](https://console.groq.com/docs/rate-limits),
+[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing).
+
+## Privacy and security
+
+- **Your code is sent to the model provider you pick.** Free tiers may use what you send to
+  improve their products. Check the data terms before scanning private or work code, or use
+  Ollama. Source files are sent as they are, including anything secret written in them.
+- **Run it on your own machine only.** There are no accounts or passwords. Anyone who can
+  reach the server can read results, scan any folder it can read, apply patches to files and
+  spend your API credits. It listens on `127.0.0.1` and refuses requests from other
+  websites. Setting `WEBSCAN_HOST` to anything else gives that access to your network.
+- Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
 ### Local models (Ollama)
 
-With the `ollama` backend the code is sent to a model on your own machine, not to a
-cloud API. That makes it usable on private or work code. It needs no key:
+With the `ollama` backend the code is sent to a model on your own machine (or the one
+`OLLAMA_URL` names), not to a cloud API. It needs no key:
 
 ```bash
 ollama pull qwen2.5-coder:7b        # or any model you like; 14B+ finds noticeably more
@@ -410,11 +442,22 @@ accept both kinds.
 - **Little cross-function reasoning.** Each function is analysed on its own. Only the
   verification pass sees its direct callees and callers, matched by name, not by type or
   import. A bug that only exists across a longer call chain can be missed.
-- **False positives still happen.** Verification cuts them substantially but does not
+- **False positives still happen.** Verification is meant to cut them but does not
   eliminate them — treat *Needs review* as a lead, not a verdict.
-- **Not a replacement for a taint engine.** It is strongest on logic bugs that CodeQL
-  and friends are structurally blind to, and weakest where they are strongest.
-  Running both is the point.
+- **Not a replacement for a taint engine.** It aims at logic bugs that tools such as
+  CodeQL do not look for. Run it alongside them, not instead of them.
+
+---
+
+## Development
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+The tests use a stand-in model: they need no API key and send nothing anywhere. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -435,7 +478,7 @@ accept both kinds.
 | `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
 | `core/estimate.py` | Pre-scan cost and time estimate |
 | `core/intake.py` | Which uploaded files are kept |
-| `core/frameworks.py` | Django / Laravel / Next.js detection |
+| `core/frameworks.py` | Framework detection |
 | `core/coverage.py` | Folder and call limits, risk order |
 | `core/framework_context.py` | Route and middleware setup shown to the model |
 | `core/framework_rules.py` | Local template and settings checks |
@@ -448,3 +491,11 @@ accept both kinds.
 | `core/chunk_select.py`, `core/js_top_level.py` | Which functions and top-level code get a model call |
 | `tools/` | Semgrep, Bandit, ESLint and PHPCS wrappers |
 | `report/report_generator.py` | PDF reports |
+| `tests/` | Test suite |
+
+---
+
+## License
+
+[MIT](LICENSE). WEBSCAN can miss vulnerabilities and report false ones: do not treat a
+clean scan as proof that code is secure.

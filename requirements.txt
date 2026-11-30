@@ -1,13 +1,15 @@
-flask
-google-genai
-groq
-openai
-python-dotenv
-reportlab
-tree-sitter
-tree-sitter-python
-tree-sitter-javascript
-tree-sitter-typescript
-tree-sitter-php
-bandit
-semgrep
+# Tested with these versions; the upper bounds stop a new major release
+# (or, below 1.0, a new minor one) breaking an install.
+flask>=3.1,<4
+google-genai>=3.6,<4
+groq>=1.7,<2
+openai>=3.60,<4
+python-dotenv>=1.2,<2
+reportlab>=5.1,<6
+tree-sitter>=0.27,<0.28
+tree-sitter-python>=0.25,<0.26
+tree-sitter-javascript>=0.25,<0.26
+tree-sitter-typescript>=0.23,<0.24
+tree-sitter-php>=0.25,<0.26
+bandit>=1.9,<2
+semgrep>=1.187,<2

@@ -19,7 +19,7 @@ import os
 
 from core import cache, coverage, history
 from core.llm_analyzer import _build_prompt as build_scan_prompt
-from core.llm_analyzer import available_backends, resolve_backend
+from core.llm_analyzer import available_backends, plan_of, resolve_backend
 from core.diff import changed_lines
 from core.frameworks import summary as framework_summary
 from core.scanner import gather, scan_cache_key
@@ -141,7 +141,7 @@ def _one(backend: str, model: str, chunks: list[dict], verify: bool,
         cost = (tokens_in * price["input"] + tokens_out * price["output"]) / 1_000_000
 
     return {
-        "backend": backend, "model": model,
+        "backend": backend, "model": model, "plan": plan_of(backend, model),
         "functions": len(chunks), "cached": len(chunks) - scan_calls,
         "over_budget": len(left),
         "scan_calls": scan_calls, "verify_calls": verify_calls,

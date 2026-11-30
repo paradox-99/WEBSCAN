@@ -190,6 +190,24 @@ def _stage_uploads(files, workdir: Path) -> tuple[list[str], str, list[str]]:
     return [str(src_dir)], label, rejected
 
 
+# ── Local use only ─────────────────────────────────────────────────────────────
+
+_HOST = os.getenv("WEBSCAN_HOST", "127.0.0.1")
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+@app.before_request
+def _guard():
+    """This server reads local files and spends API credits, so other websites
+    must not be able to drive it through the user's browser."""
+    # A foreign domain pointed at 127.0.0.1 (DNS rebinding) shows in Host.
+    if _HOST in _LOOPBACK and urlparse(f"//{request.host}").hostname not in _LOOPBACK:
+        return jsonify({"error": "Open WEBSCAN as http://127.0.0.1 or http://localhost."}), 403
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not _same_origin():
+        return jsonify({"error": "Requests from other websites are refused."}), 403
+    return None
+
+
 # ── Routes ─────────────────────────────────────────────────────────────────────
 
 @app.route("/")
@@ -771,5 +789,5 @@ if __name__ == "__main__":
     _startup_cleanup()
     port = int(os.getenv("WEBSCAN_PORT", "5000"))
     print(f"\n  WEBSCAN → http://127.0.0.1:{port}\n")
-    app.run(host=os.getenv("WEBSCAN_HOST", "127.0.0.1"),
+    app.run(host=_HOST,
             port=port, debug=False, threaded=True, use_reloader=False)

@@ -122,10 +122,10 @@
   .f.dismissed{opacity:.62;border-left-color:var(--dismissed)}
   .f-head{padding:11px 14px;cursor:pointer;display:flex;align-items:flex-start;gap:10px}
   .f-head:hover{background:#fafbfc}
-  .f-title{flex:1;min-width:0}
+  .f-title{flex:1 1 34%;min-width:0;overflow-wrap:anywhere}
   .f-name{font-weight:600;font-size:.88rem}
   .f-loc{font-size:.76rem;color:var(--muted);font-family:ui-monospace,monospace;margin-top:2px}
-  .badges{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:62%}
   .b{font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:11px;color:#fff;
      text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
   .b-High{background:var(--high)} .b-Medium{background:var(--med)}
@@ -172,6 +172,7 @@
 
   .note{border-radius:8px;padding:11px 14px;font-size:.82rem;margin-bottom:12px}
   .note-warn{background:#fff8e8;border:1px solid #f0dca8;color:#7a5c12}
+  .note-ok{background:#eefaf1;border:1px solid #bfe5c8}
   .note-err{background:#fdf2f2;border:1px solid #f0c3c1;color:#8c2f2c}
   .note ul{margin:5px 0 0 18px}
 
@@ -279,6 +280,7 @@
            style="flex:0 0 230px" title="Git branch, tag or commit: scan only functions changed since then (path scans of a git checkout)">
   </div>
 
+  <div id="privacy" style="display:none;margin-top:12px"></div>
   <div class="opts">
     <div class="opt">
       <label for="backend">Model</label>
@@ -347,7 +349,7 @@
   </details>
   <table class="etable">
     <thead><tr><th></th><th>Model</th><th>Model calls</th><th>Tokens</th>
-               <th>Est. cost</th><th>Est. time</th></tr></thead>
+               <th>List price if billed</th><th>Est. time</th></tr></thead>
     <tbody id="est-rows"></tbody>
   </table>
   <div class="hint" id="est-notes" style="margin-top:10px"></div>
@@ -456,26 +458,44 @@ const PHASE_HINT = {
 function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 const modelKey = b => `${b.backend}|${b.model}`;
+const PROVIDERS = {gemini:'Google Gemini', groq:'Groq', deepseek:'DeepSeek', ollama:'Ollama (local)'};
+const PLANS = {local:'Free · local', 'free-tier':'Free tier', paid:'Paid'};
+let modelPlans = {};
+
+// Says where the code goes, for whichever model is picked.
+function showPrivacy(){
+  const key = $('backend').value, [backend] = key.split('|');
+  const box = $('privacy');
+  if (!key){ box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.className = 'note ' + (backend === 'ollama' ? 'note-ok' : 'note-warn');
+  box.innerHTML = backend === 'ollama'
+    ? 'Runs on this machine: your code is not sent to a model provider.'
+    : `<b>Your code is sent to ${esc(PROVIDERS[backend] || backend)}.</b> ${modelPlans[key] === 'free-tier'
+        ? 'Free tiers may use what you send to improve their products. '
+        : ''}Check the provider’s data terms before scanning private code, or use a local model.`;
+}
 
 // ── Config ────────────────────────────────────────────────────────────────────
 fetch('/api/config').then(r=>r.json()).then(cfg=>{
   const sel = $('backend');
-  const NAMES = {gemini:'Google Gemini', groq:'Groq', deepseek:'DeepSeek', ollama:'Ollama (local)'};
   const groups = {};
   cfg.backends.forEach(b=>{
     if (!groups[b.backend]){
       groups[b.backend] = document.createElement('optgroup');
-      groups[b.backend].label = NAMES[b.backend] || b.backend;
+      groups[b.backend].label = PROVIDERS[b.backend] || b.backend;
       sel.appendChild(groups[b.backend]);
     }
     const o = document.createElement('option');
     o.value = modelKey(b);
-    o.textContent = b.model + (b.configured ? '' : ` — ${b.reason || 'no API key'}`);
+    modelPlans[modelKey(b)] = b.plan;
+    o.textContent = `${b.model} · ${PLANS[b.plan]}` + (b.configured ? '' : ` — ${b.reason || 'no API key'}`);
     o.disabled = !b.configured;
     if (b.default && b.configured) o.selected = true;
     groups[b.backend].appendChild(o);
   });
   if (!cfg.backends.some(b=> b.configured)) sel.selectedIndex = -1;
+  showPrivacy();
   $('env-label').textContent = (sel.selectedOptions[0]||{}).textContent || '';
   $('concurrency').value = cfg.defaults.concurrency;
   showCache(cfg.cache);
@@ -489,6 +509,7 @@ function showCache(c){
 
 $('backend').addEventListener('change', e=>{
   $('env-label').textContent = e.target.selectedOptions[0].textContent;
+  showPrivacy();
 });
 
 $('clear-cache').addEventListener('click', ()=>{
@@ -681,10 +702,10 @@ function renderEstimate(){
     const usd = n=> '$' + Number(n).toFixed(2);
     const price = b.backend === 'ollama' ? 'runs on this machine — no code is sent anywhere'
                 : b.price ? `${usd(b.price.input)} / ${usd(b.price.output)} per 1M tokens · ${esc(b.price.source)}`
-                          : `no price known — set WEBSCAN_PRICE_${esc(b.backend.toUpperCase())}`;
+                          : 'no list price known for this model';
     return `<tr class="pick ${modelKey(b) === estPick ? 'sel' : ''}" data-backend="${esc(modelKey(b))}">
       <td><input type="radio" name="est-pick" ${modelKey(b) === estPick ? 'checked' : ''}></td>
-      <td>${esc(b.model)}<span class="sub">${rough}</span></td>
+      <td>${esc(b.model)} <span class="hint">${PLANS[b.plan]}</span><span class="sub">${rough}</span></td>
       <td class="num">${b.scan_calls + b.verify_calls}
         <span class="sub">${b.scan_calls} analyse${b.verify_calls ? ` + ~${b.verify_calls} verify` : ''}${b.cached ? ` · ${b.cached} cached` : ''}</span></td>
       <td class="num">${fmtTokens(b.tokens_total)}
@@ -699,8 +720,9 @@ function renderEstimate(){
     functions will not be analysed by the model${e.outside_folders ? ` · ${e.outside_folders} outside the chosen folders` : ''}${picked_.over_budget ? ` · ${picked_.over_budget} over the call limit (riskiest go first)` : ''}.
     Secrets, dependency and rule checks still cover the whole project.</div>` : '';
   $('est-notes').innerHTML = `${warn}Estimates, not quotes: the number of findings — and so of
-    verification calls — is only known after the scan. Free-tier API keys are not billed
-    (they have daily request limits instead). Prices change; override them with
+    verification calls — is only known after the scan. “Free tier” means the provider
+    usually offers one: whether you are billed depends on your account. Free tiers have
+    request limits instead. Prices change; override them with
     <code>WEBSCAN_PRICE_&lt;BACKEND&gt;="in,out"</code> in <code>.env</code>.`;
   $('estimate').scrollIntoView({behavior:'smooth', block:'nearest'});
 }
@@ -763,6 +785,7 @@ $('est-go').addEventListener('click', ()=>{
   // The model picker follows the choice made here.
   $('backend').value = estPick;
   $('env-label').textContent = ($('backend').selectedOptions[0]||{}).textContent || '';
+  showPrivacy();
   prepared = null;
   $('estimate').style.display = 'none';
   launch(scanOptions(fd, estPick));
