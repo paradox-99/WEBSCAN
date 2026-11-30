@@ -36,7 +36,6 @@
   .drop:hover,.drop.over{border-color:var(--acc);background:#f2f7fe}
   .drop .big{font-size:1rem;margin-bottom:5px}
   .drop .small{font-size:.8rem;color:var(--muted)}
-  .drop input{display:none}
   .picked{margin-top:10px;font-size:.83rem;color:var(--ink);display:none}
   .picked ul{margin:6px 0 0 16px;color:var(--muted);max-height:110px;overflow:auto}
 
@@ -264,9 +263,11 @@
   <div class="drop" id="drop">
     <div class="big">Drop files or a folder here</div>
     <div class="small">or click to choose &nbsp;·&nbsp; .py .js .ts .jsx .tsx .vue .svelte .php, or a .zip of your project</div>
-    <input type="file" id="file-input" multiple>
-    <input type="file" id="dir-input" webkitdirectory directory multiple>
   </div>
+  <!-- Outside the drop zone: inside it, a click on either input bubbles to the
+       zone, which opens the file picker in place of the folder picker. -->
+  <input type="file" id="file-input" multiple hidden>
+  <input type="file" id="dir-input" webkitdirectory directory multiple hidden>
   <div style="margin-top:9px;display:flex;gap:9px">
     <button class="btn btn-ghost" id="pick-files" type="button">Choose files</button>
     <button class="btn btn-ghost" id="pick-folder" type="button">Choose folder</button>

@@ -40,3 +40,29 @@ def test_other_websites_cannot_drive_the_server(client):
 def test_own_page_is_accepted(client, host):
     headers = {"Host": host, "Origin": f"http://{host}"}
     assert client.delete("/api/cache", headers=headers).status_code == 200
+
+
+def test_file_inputs_are_not_inside_the_drop_zone(client):
+    """Inside it, "Choose folder" opened the file picker instead."""
+    from html.parser import HTMLParser
+
+    class Page(HTMLParser):
+        depth, inside, found = 0, set(), set()
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "div" and (self.depth or attrs.get("id") == "drop"):
+                self.depth += 1
+            if tag == "input" and attrs.get("type") == "file":
+                self.found.add(attrs["id"])
+                if self.depth:
+                    self.inside.add(attrs["id"])
+
+        def handle_endtag(self, tag):
+            if tag == "div" and self.depth:
+                self.depth -= 1
+
+    page = Page()
+    page.feed(client.get("/").get_data(as_text=True))
+    assert page.found == {"file-input", "dir-input"}
+    assert not page.inside
