@@ -27,7 +27,8 @@ def confidence_rank(conf: str) -> int:
     return _ORDER.get(conf, 9)
 
 
-def build_prompt(finding: dict, code: str, language: str, context: str = "") -> str:
+def build_prompt(finding: dict, code: str, language: str, context: str = "",
+                 setup: str = "") -> str:
     what = f"{language.upper()} function"
     if finding.get("function") == TOP_LEVEL:
         what = (f"{language.upper()} file's top-level code (function bodies are collapsed "
@@ -53,7 +54,7 @@ rather than rejecting it outright."""
     return f"""You are a senior application security engineer reviewing a junior auditor's report.
 Be skeptical. Your job is to reject findings that would waste a developer's time.
 
-The auditor flagged this {what}:
+{f"About the project:{chr(10)}{setup}{chr(10)}{chr(10)}" if setup else ""}The auditor flagged this {what}:
 
 ```{language}
 {code}
@@ -93,7 +94,7 @@ Respond ONLY with a JSON object — no markdown fences, no extra text:
 def verify_finding(finding: dict, code: str, language: str,
                    backend: str | None = None, model: str | None = None,
                    limiter: RateLimiter | None = None,
-                   context: str = "") -> tuple[dict, int, int]:
+                   context: str = "", setup: str = "") -> tuple[dict, int, int]:
     """Return (verdict, in_tokens, out_tokens).
 
     `context` is related code (core.callgraph.context_for), shown to the model
@@ -102,7 +103,7 @@ def verify_finding(finding: dict, code: str, language: str,
     The verdict dict always has an `exploitable` key; on failure it is None so
     the caller can fall back to UNCERTAIN rather than dropping a real finding.
     """
-    prompt = build_prompt(finding, code, language, context)
+    prompt = build_prompt(finding, code, language, context, setup)
     result, in_tok, out_tok = call_model(prompt, backend, model, limiter)
 
     if not isinstance(result, dict) or result.get("vuln_type") == "API_ERROR":

@@ -19,7 +19,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, callgraph, coverage, deps, diff, frameworks, patches, secrets, suppress, verifier
+from core import (cache, callgraph, coverage, deps, diff, framework_context, framework_rules,
+                  frameworks, patches, secrets, suppress, verifier)
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import _SKIP_DIRS as SKIP_DIRS
@@ -272,6 +273,7 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
                 pass
 
     chunks = coverage.in_risk_order(chunks, priority)
+    framework_context.annotate(chunks, layouts, SKIP_DIRS)
 
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
             "layouts": layouts,
@@ -399,6 +401,13 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                     baseline_by_file.setdefault(path, []).extend(found)
                 if err:
                     baseline_errors.setdefault(tool, err)
+
+    # ── 3a. Framework templates and settings (local patterns) ─────────────────
+    if opts.baselines:
+        for path, hits in framework_rules.scan(g["layouts"], SKIP_DIRS,
+                                               opts.include_tests).items():
+            if in_diff(Path(path)):
+                baseline_by_file.setdefault(path, []).extend(hits)
 
     # ── 3b. Hard-coded secrets (local, fast) ──────────────────────────────────
     secrets_meta = None
@@ -561,6 +570,9 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             else:
                 best = min(abs(f["line"] - b["line"]) for f in group)
                 targets = [f for f in group if abs(f["line"] - b["line"]) == best]
+            if b["tool"] == "Framework" and b["confidence"] == UNCERTAIN:
+                b["backs"] = bool(targets)      # the model's finding covers it
+                continue
             for f in targets:
                 if tag not in f["corroborated_by"]:
                     f["corroborated_by"].append(tag)
@@ -583,6 +595,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             graph = callgraph.CallGraph(g["all_chunks"])
             chunk_of = {(str(Path(c["file"]).resolve()), c["name"], c["start_line"]): c
                         for c in chunks}
+        setup_of = {(str(Path(c["file"]).resolve()), c["name"], c["start_line"]): c["setup"]
+                    for c in chunks if c.get("setup")}
 
         def related(f: dict) -> tuple[str, list[dict]]:
             chunk = chunk_of.get((f["abs_file"], f["function"], f["start_line"]))
@@ -597,11 +611,12 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             if state.cancelled.is_set():
                 return
             context, used = related(f)
+            setup = setup_of.get((f["abs_file"], f["function"], f["start_line"]), "")
             # Keyed per claim: one function can now carry several findings.
             # The related code is part of the prompt, so it is part of the key.
             vkey = cache.key_for(
                 f"{f['code']}\n--\n{f.get('vuln_type')}\n{f['line'] - f['start_line']}"
-                f"\n--\n{context}", model, "verify")
+                f"\n--\n{context}" + (f"\n--\n{setup}" if setup else ""), model, "verify")
             if opts.use_cache:
                 hit = cache.get(vkey)
                 if hit is not None:
@@ -618,9 +633,9 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
                     f["confidence"] = CONFIRMED if f["corroborated_by"] else UNCERTAIN
                     return
             verdict, in_tok, out_tok = verifier.verify_finding(
-                f, f["code"], f["language"], backend, model, limiter, context)
+                f, f["code"], f["language"], backend, model, limiter, context, setup)
             record("verify", in_tok, out_tok,
-                   len(verifier.build_prompt(f, f["code"], f["language"], context)))
+                   len(verifier.build_prompt(f, f["code"], f["language"], context, setup)))
             if verdict.get("error"):
                 msg = "Verification: " + verdict["error"].lstrip("⚠ ")
                 with lock:
@@ -864,6 +879,7 @@ def _baseline_finding(abs_file: str, line: int, group: list[dict], roots: list[P
         "verification": None,
         "entry_point": False,
     }
+    finding["fix"] = lead.get("fix", "")
     if lead["tool"] == "Secrets":
         finding["rule"] = lead["rule"]
         finding["fix"] = ("Revoke and rotate this credential, then load it from an "

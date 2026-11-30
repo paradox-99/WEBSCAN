@@ -139,6 +139,19 @@ class Layout:
         return rel is not None and is_generated(
             rel, self.found, lambda d: (self.root / d / "__init__.py").is_file())
 
+    def owner(self, path: Path, language: str, languages: dict
+              ) -> tuple[str, str, str] | None:
+        """(folder, framework, path inside it) of the innermost project that
+        this file of this language belongs to."""
+        rel = self._rel(path)
+        if rel is None:
+            return None
+        for folder, framework in sorted(self.found, key=lambda f: -len(f[0])):
+            inside = _below(rel, folder)
+            if inside is not None and language in languages[framework]:
+                return folder, framework, inside
+        return None
+
     def first(self, path: Path) -> bool:
         rel = self._rel(path)
         return rel is not None and comes_first(rel, self.found)

@@ -74,6 +74,20 @@ take one function per file in turn. Both limits apply to the model only;
 the secrets, dependency and rule-based checks still cover everything. Results are marked
 as partial, list what was not analysed, and comparisons leave that code out.
 
+### What the model is told, and local checks
+
+In a detected project, each function is sent with a note on what the framework does
+for it, plus the setup found for request handlers: Django middleware and the URL
+patterns that name the view, Laravel route statements and their groups, or the
+Next.js middleware file. This is project code, so it goes to the model like the rest.
+
+With the rule-based cross-check on, templates and settings are also matched locally
+(no model calls): `|safe` and `autoescape off`, `DEBUG = True`,
+`ALLOWED_HOSTS = ['*']`, `csrf_exempt`, Blade `{!! !!}`, hard-coded Laravel debug,
+CSRF exceptions in `bootstrap/app.php`, `dangerouslySetInnerHTML`, and secrets named
+`NEXT_PUBLIC_*`. These are pattern matches; "needs review" means someone has to check
+whether user input can reach it.
+
 ## Scanning only changed code
 
 In the web UI, fill in **only changed since…** next to the path (path scans of a
@@ -407,6 +421,8 @@ accept both kinds.
 | `core/intake.py` | Which uploaded files are kept |
 | `core/frameworks.py` | Django / Laravel / Next.js detection |
 | `core/coverage.py` | Folder and call limits, risk order |
+| `core/framework_context.py` | Route and middleware setup shown to the model |
+| `core/framework_rules.py` | Local template and settings checks |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |
