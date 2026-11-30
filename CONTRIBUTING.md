@@ -1,5 +1,7 @@
 # Contributing
 
+Contributions are accepted under the project's [Apache License 2.0](LICENSE).
+
 ## Set up
 
 ```bash

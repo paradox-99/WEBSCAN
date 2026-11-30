@@ -497,5 +497,5 @@ The tests use a stand-in model: they need no API key and send nothing anywhere. 
 
 ## License
 
-[MIT](LICENSE). WEBSCAN can miss vulnerabilities and report false ones: do not treat a
+[Apache License 2.0](LICENSE), copyright notice in [NOTICE](NOTICE). WEBSCAN can miss vulnerabilities and report false ones: do not treat a
 clean scan as proof that code is secure.
