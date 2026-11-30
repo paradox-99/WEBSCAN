@@ -46,6 +46,20 @@ and says what is missing.
 
 ---
 
+## Framework projects
+
+Django, Laravel and Next.js projects are detected, including several in one
+repository (`backend/`, `frontend/`). The estimate and results name what was found.
+
+| Framework | Left out | Analysed first |
+|---|---|---|
+| Django | `staticfiles/`, `media/` (unless it is a Python package) | views, URLs, serializers, forms, permissions, middleware, settings |
+| Laravel | `storage/`, `bootstrap/cache/`, `public/build/`, `public/vendor/` | `routes/`, `app/Http/`, models, policies, Livewire |
+| Next.js | `.vercel/`, `.turbo/` | route handlers, `pages/api/`, middleware, files and folders named `actions` |
+
+"First" is the order of analysis, so request-handling code is covered even if a
+scan is cancelled or runs out of quota. Everything else is still scanned.
+
 ## Scanning only changed code
 
 In the web UI, fill in **only changed since…** next to the path (path scans of a
@@ -376,6 +390,8 @@ accept both kinds.
 | `core/compare.py` | Matching findings across two scans (new / fixed / unchanged) |
 | `core/suppress.py` | False-positive marks and `webscan-ignore` comments |
 | `core/estimate.py` | Pre-scan cost and time estimate |
+| `core/intake.py` | Which uploaded files are kept |
+| `core/frameworks.py` | Django / Laravel / Next.js detection |
 | `core/diff.py` | Changed lines since a git ref, for changed-code-only scans |
 | `core/treesitter.py` | Grammar loading: one parser for every language |
 | `core/*_chunker.py` | Per-language function extraction |

@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import cache, callgraph, deps, diff, patches, secrets, suppress, verifier
+from core import cache, callgraph, deps, diff, frameworks, patches, secrets, suppress, verifier
 from core.diff import touches
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import _SKIP_DIRS as SKIP_DIRS
@@ -208,17 +208,25 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
     roots: list[Path] = []
     source_files: list[Path] = []
     skipped_total = tests_skipped = 0
-    for raw_path in paths:
+    layouts = frameworks.layouts(paths, SKIP_DIRS)
+    priority: set[str] = set()
+    for raw_path, layout in zip(paths, layouts):
         p = Path(raw_path).resolve()
         roots.append(p if p.is_dir() else p.parent)
         files, skipped, tests = collect_source_files(str(p), include_tests)
-        source_files.extend(files)
+        kept = [f for f in files if not layout.generated(f)]
+        skipped += len(files) - len(kept)
+        priority.update(str(f) for f in kept if layout.first(f))
+        source_files.extend(kept)
         skipped_total += skipped
         tests_skipped += tests
     # De-duplicate while keeping order.
     seen: set[str] = set()
     source_files = [f for f in source_files
                     if not (str(f) in seen or seen.add(str(f)))]
+    # Request-handling code first: it is what gets analysed if a long scan is
+    # cancelled or the daily quota runs out. The sort keeps the rest in order.
+    source_files.sort(key=lambda f: str(f) not in priority)
     files_in_scope = len(source_files)
     unchanged: list[Path] = []
     if only is not None:
@@ -260,6 +268,7 @@ def gather(paths: list[str], on_file=None, only: dict | None = None,
                 pass
 
     return {"roots": roots, "source_files": source_files, "skipped": skipped_total,
+            "layouts": layouts,
             "tests_skipped": tests_skipped,
             "chunks": chunks, "all_chunks": all_chunks,
             "file_langs": file_langs, "parse_errors": parse_errors,
@@ -299,6 +308,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     # Recorded in every result, so a comparison can tell "test findings
     # gone" apart from "tests not scanned".
     tests_meta = {"include_tests": opts.include_tests, "tests_skipped": g["tests_skipped"]}
+    detected = frameworks.summary(g["layouts"])
     chunks, file_langs, parse_errors = g["chunks"], g["file_langs"], g["parse_errors"]
 
     scope = None
@@ -321,6 +331,8 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
     # Files read by the secrets and dependency checks besides source code:
     # config files, lockfiles. A diff scan reads only the changed ones.
     def in_diff(p: Path) -> bool:
+        if any(layout.generated(p) for layout in g["layouts"]):
+            return False
         return only is None or str(p.resolve()) in only
     config_files = ([p for p in secrets.collect(paths, SKIP_DIRS, opts.include_tests)
                      if in_diff(p)] if opts.secrets else [])
@@ -678,6 +690,7 @@ def scan(paths: list[str], opts: ScanOptions | None = None,
             "secrets": secrets_meta,
             "deps": deps_meta,
             "files_scanned": len(source_files),
+            "frameworks": detected,
             "files_skipped": skipped_total,
             **tests_meta,
             "functions_analysed": len(chunks),

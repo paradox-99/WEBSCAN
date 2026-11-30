@@ -7,7 +7,7 @@ rules on the server.
 import os
 from pathlib import PurePosixPath
 
-from core import deps, secrets
+from core import deps, frameworks, secrets
 from core.llm_analyzer import _MAX_FILE_BYTES, _SKIP_DIRS, _SKIP_SUFFIXES, EXT_MAP
 
 MAX_FILES = int(os.getenv("WEBSCAN_MAX_FILES", "20000"))
@@ -30,6 +30,22 @@ def skipped_root(names: list[str]) -> str | None:
         if top in _SKIP_DIRS:
             return top
     return None
+
+
+def project_rules(names: list[str], root: str | None):
+    """A `generated(parts)` check for the frameworks this file list shows."""
+    split = [parts_of(n)[1 if root else 0:] for n in names]
+    # A picked folder or zip puts everything under one top folder, so
+    # frameworks are found wherever their marker file is.
+    paths = ["/".join(p) for p in split if p and not any(x in _SKIP_DIRS for x in p[:-1])]
+    found = frameworks.detect(paths)
+    present = set(paths)
+
+    def generated(parts: list[str]) -> bool:
+        return frameworks.is_generated(
+            "/".join(parts), found, lambda d: f"{d}/__init__.py" in present)
+
+    return generated
 
 
 def skip_reason(parts: list[str], size: int) -> str | None:

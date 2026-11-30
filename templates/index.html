@@ -583,6 +583,9 @@ $('show-estimate').checked = localStorage.getItem(SKIP_KEY) !== '1';
 $('show-estimate').addEventListener('change', e=>
   e.target.checked ? localStorage.removeItem(SKIP_KEY) : localStorage.setItem(SKIP_KEY, '1'));
 
+function fmtFrameworks(list){
+  return (list || []).map(f=> esc(f.name) + (f.folder ? ` in ${esc(f.folder)}/` : '')).join(', ');
+}
 function fmtTokens(n){
   return n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? Math.round(n/1e3)+'K' : String(n);
 }
@@ -626,14 +629,15 @@ function renderEstimate(){
   const cachedAll = e.backends.length && e.backends.every(b=> b.cached === b.functions);
   const diffNote = e.diff
     ? `Only code changed since <code>${esc(e.diff.base)}</code>: ` : '';
-  $('est-summary').innerHTML = e.diff && !e.functions
+  const fw = fmtFrameworks(e.frameworks);
+  $('est-summary').innerHTML = (fw ? `Detected <b>${fw}</b>. ` : '') + (e.diff && !e.functions
     ? `${diffNote}nothing has changed in the scanned files — there is nothing to scan.`
     : `${diffNote}<b>${e.functions}</b> function${e.functions===1?'':'s'}${e.diff
         ? ` (of ${e.diff.functions_in_changed_files} in the changed files)` : ''} in
     <b>${e.files}</b> ${e.diff ? 'changed ' : ''}file${e.files===1?'':'s'}${e.files_skipped ? ` (${e.files_skipped} skipped)` : ''}${e.tests_skipped ? ` · ${e.tests_skipped} test file${e.tests_skipped===1?'':'s'} skipped` : ''}.
     ${cachedAll ? 'Everything is cached — this scan costs nothing.' :
       'Cached functions are free; the rest cost one model call each' +
-      (e.verify ? ', plus a verification call per finding.' : '.')}`;
+      (e.verify ? ', plus a verification call per finding.' : '.')}`);
   $('est-go').disabled = !e.backends.length;
   $('estimate').style.display = 'block';
   if (!e.backends.length){
@@ -999,6 +1003,7 @@ function render(){
     <span><b>${m.tokens_total.toLocaleString()}</b> tokens</span>
     <span>${esc(m.model)}</span>
     <span>verification ${m.verified ? 'on' : 'off'}</span>
+    ${(m.frameworks||[]).length ? `<span>${fmtFrameworks(m.frameworks)}</span>` : ''}
     <span>${m.files_skipped} file(s) skipped</span>
     ${m.tests_skipped ? `<span>${m.tests_skipped} test file(s) skipped</span>` : ''}
     ${m.scope ? `<span><b>changed code only</b> since <code>${esc(m.scope.base)}</code>:

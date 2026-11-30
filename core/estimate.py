@@ -21,6 +21,7 @@ from core import cache, history
 from core.llm_analyzer import _build_prompt as build_scan_prompt
 from core.llm_analyzer import available_backends
 from core.diff import changed_lines
+from core.frameworks import summary as framework_summary
 from core.scanner import gather, scan_cache_key
 
 # USD per 1M tokens (input, output), matched by substring of the model name.
@@ -158,6 +159,7 @@ def estimate(paths: list[str], verify: bool = True, use_cache: bool = True,
     ]
     return {
         "files": len(g["source_files"]),
+        "frameworks": framework_summary(g["layouts"]),
         "files_skipped": g["skipped"],
         "tests_skipped": g["tests_skipped"],
         "functions": len(g["chunks"]),
