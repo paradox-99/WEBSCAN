@@ -233,7 +233,15 @@ DEEPSEEK_API_KEY=...
 DEEPSEEK_MODEL=deepseek-v4-pro       # highest recall, ~4x slower and pricier
 ```
 
-You can switch backends per scan from the **Model** dropdown without editing `.env`.
+You can switch models per scan from the **Model** dropdown without editing `.env`. It
+lists several models per provider, and greys out any without an API key, with a key
+the provider rejects, or that the key cannot use. To check this, the app asks each
+provider for its model list when the page loads (only the key is sent).
+
+To change what is offered, list model names in `.env`: `GEMINI_MODELS`, `GROQ_MODELS`,
+`DEEPSEEK_MODELS` or `OLLAMA_MODELS`, comma-separated. Ollama offers every pulled
+model by default. A `WEBSCAN_PRICE_<BACKEND>` override applies to that backend's
+default model only.
 
 ### Local models (Ollama)
 
@@ -279,6 +287,7 @@ sends package names and versions to api.osv.dev; turn it off with the option in 
 | `WEBSCAN_SECRETS` | `1` | Hard-coded secrets check. `0` turns it off. |
 | `WEBSCAN_DEPS` | `1` | Vulnerable-dependency check (sends package names and versions to OSV). `0` turns it off. |
 | `WEBSCAN_SEMGREP_CONFIG` | `p/default,p/php` | Semgrep rules: registry packs or local rule files, comma-separated. |
+| `GEMINI_TIMEOUT` | `120` | Seconds to wait for one Gemini reply; a timeout is retried once. |
 | `WEBSCAN_MAX_UPLOAD_MB` | `64` | Upload size ceiling. |
 | `WEBSCAN_MAX_FILES` | `20000` | Most files one upload or zip may contribute. |
 | `WEBSCAN_MAX_UNPACKED_MB` | `256` | Most a zip may unpack to, counting only the files kept. |

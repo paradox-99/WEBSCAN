@@ -455,18 +455,27 @@ const PHASE_HINT = {
 
 function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
+const modelKey = b => `${b.backend}|${b.model}`;
+
 // ── Config ────────────────────────────────────────────────────────────────────
 fetch('/api/config').then(r=>r.json()).then(cfg=>{
   const sel = $('backend');
+  const NAMES = {gemini:'Google Gemini', groq:'Groq', deepseek:'DeepSeek', ollama:'Ollama (local)'};
+  const groups = {};
   cfg.backends.forEach(b=>{
+    if (!groups[b.backend]){
+      groups[b.backend] = document.createElement('optgroup');
+      groups[b.backend].label = NAMES[b.backend] || b.backend;
+      sel.appendChild(groups[b.backend]);
+    }
     const o = document.createElement('option');
-    o.value = b.backend;
-    o.textContent = b.model + (b.local ? ' (local)' : '') +
-                    (b.configured ? '' : ` — ${b.reason || 'no API key'}`);
+    o.value = modelKey(b);
+    o.textContent = b.model + (b.configured ? '' : ` — ${b.reason || 'no API key'}`);
     o.disabled = !b.configured;
     if (b.default && b.configured) o.selected = true;
-    sel.appendChild(o);
+    groups[b.backend].appendChild(o);
   });
+  if (!cfg.backends.some(b=> b.configured)) sel.selectedIndex = -1;
   $('env-label').textContent = (sel.selectedOptions[0]||{}).textContent || '';
   $('concurrency').value = cfg.defaults.concurrency;
   showCache(cfg.cache);
@@ -563,7 +572,9 @@ function scanOptions(fd, backend){
   fd.append('tests',    $('include-tests').checked);
   fd.append('secrets',  $('check-secrets').checked);
   fd.append('deps',     $('check-deps').checked);
-  fd.append('backend',  backend || $('backend').value);
+  const [provider, model] = (backend || $('backend').value || '').split('|');
+  fd.append('backend', provider || '');
+  fd.append('model', model || '');
   fd.append('concurrency', $('concurrency').value);
   fd.append('max_calls', $('max-calls').value);
   if (folderSel) fd.append('folders', JSON.stringify(folderSel));
@@ -591,7 +602,7 @@ function sourceForm(){
 
 // ── Estimate ──────────────────────────────────────────────────────────────────
 let prepared = null;    // {prepare_id, target, estimate}
-let estPick = null;     // backend chosen in the estimate table
+let estPick = null;     // "backend|model" chosen in the estimate table
 let folderSel = null;   // folders the model should analyse; null = all
 let estSeq = 0;
 const SKIP_KEY = 'webscan.skipEstimate';
@@ -663,7 +674,7 @@ function renderEstimate(){
     $('est-notes').innerHTML = '';
     return;
   }
-  if (!e.backends.some(b=> b.backend === estPick)) estPick = e.backends[0].backend;
+  if (!e.backends.some(b=> modelKey(b) === estPick)) estPick = modelKey(e.backends[0]);
   $('est-rows').innerHTML = e.backends.map(b=>{
     const rough = b.calibrated_from ? `from your last ${b.calibrated_from} scan${b.calibrated_from===1?'':'s'}`
                                     : '<span class="rough">rough</span> no past scans with this model';
@@ -671,8 +682,8 @@ function renderEstimate(){
     const price = b.backend === 'ollama' ? 'runs on this machine — no code is sent anywhere'
                 : b.price ? `${usd(b.price.input)} / ${usd(b.price.output)} per 1M tokens · ${esc(b.price.source)}`
                           : `no price known — set WEBSCAN_PRICE_${esc(b.backend.toUpperCase())}`;
-    return `<tr class="pick ${b.backend === estPick ? 'sel' : ''}" data-backend="${esc(b.backend)}">
-      <td><input type="radio" name="est-pick" ${b.backend === estPick ? 'checked' : ''}></td>
+    return `<tr class="pick ${modelKey(b) === estPick ? 'sel' : ''}" data-backend="${esc(modelKey(b))}">
+      <td><input type="radio" name="est-pick" ${modelKey(b) === estPick ? 'checked' : ''}></td>
       <td>${esc(b.model)}<span class="sub">${rough}</span></td>
       <td class="num">${b.scan_calls + b.verify_calls}
         <span class="sub">${b.scan_calls} analyse${b.verify_calls ? ` + ~${b.verify_calls} verify` : ''}${b.cached ? ` · ${b.cached} cached` : ''}</span></td>
@@ -682,7 +693,7 @@ function renderEstimate(){
       <td class="num">${b.scan_calls + b.verify_calls ? fmtTime(b.seconds) : 'instant'}</td>
     </tr>`;
   }).join('');
-  const picked_ = e.backends.find(b=> b.backend === estPick);
+  const picked_ = e.backends.find(b=> modelKey(b) === estPick);
   const missed = (e.outside_folders || 0) + (picked_.over_budget || 0);
   const warn = missed ? `<div class="note note-warn"><b>Partial scan:</b> ${missed} of ${e.functions}
     functions will not be analysed by the model${e.outside_folders ? ` · ${e.outside_folders} outside the chosen folders` : ''}${picked_.over_budget ? ` · ${picked_.over_budget} over the call limit (riskiest go first)` : ''}.

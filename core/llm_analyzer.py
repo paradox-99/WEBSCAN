@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -23,6 +24,9 @@ _TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))
 # Gemini config
 _GEMINI_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 _gemini_client: genai.Client | None = None
+# Seconds to wait for one reply. Without a limit, a model that never answers
+# would leave the scan waiting for ever.
+_GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "120"))
 
 # Groq config
 _GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
@@ -34,11 +38,10 @@ _DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 _deepseek_client = None
 # Reasoning/"thinking" models ignore or reject `temperature`. Auto-detect known
 # ones by name, or force with DEEPSEEK_REASONING=true in .env.
-_DEEPSEEK_REASONING = (
-    os.getenv("DEEPSEEK_REASONING", "").strip().lower() in ("1", "true", "yes")
-    or any(k in _DEEPSEEK_MODEL.lower()
-           for k in ("reasoner", "v4-pro", "thinking", "-r1", "think"))
-)
+def _deepseek_reasons(model: str) -> bool:
+    return (os.getenv("DEEPSEEK_REASONING", "").strip().lower() in ("1", "true", "yes")
+            or any(k in model.lower()
+                   for k in ("reasoner", "v4-pro", "thinking", "-r1", "think")))
 
 # Ollama config (a model running on this machine; no code leaves it).
 # The native /api/chat endpoint is used rather than Ollama's OpenAI-compatible
@@ -73,35 +76,92 @@ def resolve_backend(backend: str | None = None, model: str | None = None) -> tup
     return b, (model or _DEFAULT_MODEL_FOR[b])
 
 
-def available_backends() -> list[dict]:
-    """Every backend, and whether it can be used, for the UI's model picker.
+# Offered in the Model dropdown besides each backend's default model. Change
+# them with GEMINI_MODELS, GROQ_MODELS, ... (comma-separated) in .env.
+_MORE_MODELS = {
+    "gemini": "gemini-3.1-flash-lite,gemini-3.5-flash",
+    "groq": "",
+    "deepseek": "deepseek-flash,deepseek-v4-pro",
+}
 
-    Cloud backends need an API key. Ollama needs no key, so it counts as
-    configured when its server answers and has the model pulled."""
+
+def model_choices(backend: str, installed: list[str] | None = None) -> list[str]:
+    """The backend's default model first, then the others on offer. For Ollama
+    those are whatever the server has pulled, unless OLLAMA_MODELS says."""
+    listed = os.getenv(f"{backend.upper()}_MODELS")
+    if listed is None:
+        more = installed or [] if backend == "ollama" else _MORE_MODELS[backend].split(",")
+    else:
+        more = listed.split(",")
+    default = _DEFAULT_MODEL_FOR[backend]
+    names = [default] + [m.strip() for m in more]
+    if backend == "ollama":              # `x` and `x:latest` are one model
+        names = [n for n in names if n == default or not _ollama_has(default, [n])]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _list_models(backend: str) -> list[str]:
+    """Model names the API key may use. Sends the key and nothing else."""
+    if backend == "gemini":
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"),
+                              http_options=genai_types.HttpOptions(timeout=6000))
+        return [m.name.removeprefix("models/") for m in client.models.list()]
+    client = _get_groq_client() if backend == "groq" else _get_deepseek_client()
+    return [m.id for m in client.with_options(timeout=6, max_retries=0).models.list().data]
+
+
+_key_checks: dict[str, tuple[float, set[str] | None, str | None]] = {}
+_KEY_CHECK_TTL = 10 * 60
+
+
+def check_key(backend: str) -> tuple[set[str] | None, str | None]:
+    """(models the key can use, why it cannot be used). Both are None when the
+    provider could not be asked: being offline must not disable a good key."""
+    hit = _key_checks.get(backend)
+    if hit and time.time() - hit[0] < _KEY_CHECK_TTL:
+        return hit[1], hit[2]
+    models, problem = None, None
+    try:
+        models = set(_list_models(backend))
+    except Exception as exc:                           # noqa: BLE001
+        msg = str(exc).lower()
+        if re.search(r"\b40[13]\b|invalid.{0,10}api.?key|api key not valid|expired|"
+                     r"unauthenticated|permission_denied", msg):
+            problem = "API key expired" if "expired" in msg else "API key rejected"
+    _key_checks[backend] = (time.time(), models, problem)
+    return models, problem
+
+
+def available_backends() -> list[dict]:
+    """Every model on offer, and whether it can be used, for the model picker.
+
+    Cloud models need an API key the provider accepts. Ollama needs no key, so
+    its models count as configured when the server answers and has them."""
+    keys = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY",
+            "deepseek": "DEEPSEEK_API_KEY"}
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        checks = {name: pool.submit(check_key, name)
+                  for name, env in keys.items() if os.getenv(env)}
     out = []
-    for name, env_key, model in (
-        ("gemini", "GEMINI_API_KEY", _GEMINI_MODEL),
-        ("groq", "GROQ_API_KEY", _GROQ_MODEL),
-        ("deepseek", "DEEPSEEK_API_KEY", _DEEPSEEK_MODEL),
-    ):
-        configured = bool(os.getenv(env_key))
-        out.append({
-            "backend": name,
-            "model": model,
-            "configured": configured,
-            "reason": None if configured else "no API key",
-            "local": False,
-            "default": name == _BACKEND,
-        })
+
+    def add(backend: str, model: str, reason: str | None) -> None:
+        out.append({"backend": backend, "model": model, "configured": reason is None,
+                    "reason": reason, "local": backend == "ollama",
+                    "default": backend == _BACKEND and model == _DEFAULT_MODEL_FOR[backend]})
+
+    for name in keys:
+        usable, problem = checks[name].result() if name in checks else (None, "no API key")
+        for model in model_choices(name):
+            add(name, model, problem or (None if usable is None or model in usable
+                                         else "not available for this key"))
+
     status = ollama_status()
-    out.append({
-        "backend": "ollama",
-        "model": _OLLAMA_MODEL,
-        "configured": status["ready"],
-        "reason": status["reason"],
-        "local": True,
-        "default": _BACKEND == "ollama",
-    })
+    for model in model_choices("ollama", status["models"]):
+        if _ollama_has(model, status["models"]):
+            add("ollama", model, None)
+        else:
+            add("ollama", model, status["reason"] if not status["models"]
+                else f"model not pulled — run: ollama pull {model}")
     return out
 
 
@@ -191,7 +251,9 @@ def _get_gemini_client() -> genai.Client:
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY not set in environment / .env")
-        _gemini_client = genai.Client(api_key=api_key)
+        _gemini_client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(timeout=int(_GEMINI_TIMEOUT * 1000)))
     return _gemini_client
 
 
@@ -448,7 +510,7 @@ def _classify_error(exc: Exception) -> str:
             return "fatal"
         return "rate_limit"
     if any(k in msg for k in ("503", "502", "504", "unavailable", "overloaded",
-                              "timeout", "timed out", "connection")):
+                              "timeout", "timed out", "deadline", "connection")):
         return "transient"
     return "fatal"
 
@@ -480,7 +542,9 @@ def _invoke(fn, model: str, limiter: RateLimiter | None) -> tuple[dict, int, int
             kind = _classify_error(exc)
             print(f"[WEBSCAN] {model} error (attempt {attempt + 1}/{_ATTEMPTS}, "
                   f"{kind}): {str(exc)[:140]}")
-            if kind == "fatal":
+            # A timeout costs the whole limit each time: retry it only once.
+            timed_out = re.search(r"timeout|timed out|deadline", str(exc), re.I)
+            if kind == "fatal" or (timed_out and attempt >= 1):
                 break
             if kind == "rate_limit" and limiter is not None:
                 limiter.penalize()
@@ -550,7 +614,7 @@ def call_model(prompt: str, backend: str | None = None, model: str | None = None
                                        send_temperature=True, limiter=limiter)
     if b == "deepseek":
         return _call_openai_compatible(prompt, m, _get_deepseek_client(),
-                                       send_temperature=not _DEEPSEEK_REASONING,
+                                       send_temperature=not _deepseek_reasons(m),
                                        limiter=limiter)
     if b == "ollama":
         return _call_ollama(prompt, m, limiter=limiter)

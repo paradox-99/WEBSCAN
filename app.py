@@ -260,6 +260,7 @@ def _options_from_form() -> ScanOptions:
         baselines=request.form.get("baselines", "true") == "true",
         use_cache=request.form.get("cache", "true") == "true",
         backend=request.form.get("backend") or None,
+        model=request.form.get("model") or None,
         include_tests=request.form.get("tests") == "true",
         secrets=request.form.get("secrets", "true") == "true",
         deps=request.form.get("deps", "true") == "true",
@@ -409,9 +410,24 @@ def api_prepare_cancel(prepare_id: str):
     return jsonify({"discarded": bool(prepared)})
 
 
+def _check_model(opts: ScanOptions):
+    """Only a model that is on offer and usable may start a scan: the picker
+    greys the others out, and this holds for any other request."""
+    backend, model = resolve_backend(opts.backend, opts.model)
+    entry = next((b for b in available_backends()
+                  if (b["backend"], b["model"]) == (opts.backend or backend, model)), None)
+    if entry and entry["configured"]:
+        return None
+    reason = entry["reason"] if entry else "not one of the offered models"
+    return jsonify({"error": f"Can't scan with {model}: {reason}. Pick another model."}), 400
+
+
 @app.route("/api/scan", methods=["POST"])
 def api_scan():
     opts = _options_from_form()
+    bad_model = _check_model(opts)
+    if bad_model:                      # before a prepared upload is used up
+        return bad_model
     prepare_id = request.form.get("prepare_id")
     if prepare_id:
         # Continue a prepared scan: its files are already staged.

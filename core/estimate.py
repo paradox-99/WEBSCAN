@@ -19,7 +19,7 @@ import os
 
 from core import cache, coverage, history
 from core.llm_analyzer import _build_prompt as build_scan_prompt
-from core.llm_analyzer import available_backends
+from core.llm_analyzer import available_backends, resolve_backend
 from core.diff import changed_lines
 from core.frameworks import summary as framework_summary
 from core.scanner import gather, scan_cache_key
@@ -55,7 +55,10 @@ _VERIFY_OVERHEAD_TOKENS = 900
 def price_for(backend: str, model: str) -> dict | None:
     if backend == "ollama":
         return {"input": 0.0, "output": 0.0, "source": "local model"}
-    env = os.getenv(f"WEBSCAN_PRICE_{backend.upper()}")
+    # The .env price is for the backend's default model; the others cost
+    # something else.
+    env = (os.getenv(f"WEBSCAN_PRICE_{backend.upper()}")
+           if model == resolve_backend(backend)[1] else None)
     if env:
         try:
             pin, pout = (float(x) for x in env.split(","))
