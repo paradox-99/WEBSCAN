@@ -42,6 +42,34 @@ def test_own_page_is_accepted(client, host):
     assert client.delete("/api/cache", headers=headers).status_code == 200
 
 
+def test_filter_says_which_files_are_left_out(client):
+    files = [["app/src/views.py", 100],                          # 0 kept
+             ["app/node_modules/lodash/index.js", 100],          # 1 folder
+             ["app/node_modules/react/index.js", 100],           # 2 folder
+             ["app/web/node_modules/x/a.js", 100],               # 3 folder
+             ["app/static/jquery.min.js", 100],                  # 4 minified
+             ["app/logo.png", 100]]                              # 5 unsupported
+    body = client.post("/api/files/filter", json={"files": files}).get_json()
+    assert body["keep"] == [0]
+    assert body["skipped"] == {"dependency or build folder": 3,
+                               "minified or type stubs": 1, "unsupported": 1}
+    assert body["skipped_folders"] == {"app/node_modules": 2, "app/web/node_modules": 1}
+    assert body["skipped_files"] == {"minified or type stubs": [4], "unsupported": [5]}
+    assert body["kept_as"] == {}
+
+
+def test_filter_marks_kept_files_that_are_not_code(client):
+    files = [["app/a.py", 10], ["app/package-lock.json", 10], ["app/.env", 10], ["app.zip", 10]]
+    body = client.post("/api/files/filter", json={"files": files}).get_json()
+    assert body["keep"] == [0, 1, 2, 3]
+    assert body["kept_as"] == {"1": "lockfile", "2": "checks", "3": "archive"}
+
+
+def test_skipped_folder_keeps_a_project_called_build():
+    from core import intake
+    assert intake.skipped_folder("build/src/node_modules/a/b.js", "build") == "build/src/node_modules"
+
+
 def test_file_inputs_are_not_inside_the_drop_zone(client):
     """Inside it, "Choose folder" opened the file picker instead."""
     from html.parser import HTMLParser

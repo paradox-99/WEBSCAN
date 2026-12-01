@@ -230,7 +230,10 @@ def api_config():
 @app.route("/api/files/filter", methods=["POST"])
 def api_filter_files():
     """Which files of a picked folder to upload. Takes names and sizes only:
-    {files: [[path, size], ...]} -> {keep: [indexes], skipped: {reason: n}}."""
+    {files: [[path, size], ...]} -> {keep: [indexes], kept_as: {index: kind},
+    skipped: {reason: n}, skipped_files: {reason: [indexes]}, skipped_folders: {folder: n}}.
+    kept_as marks kept files that are not analysed code: lockfile, checks, archive.
+    Files in dependency or build folders are listed by folder, not one by one."""
     body = request.get_json(silent=True) or {}
     try:
         files = [(str(name), int(size)) for name, size in body.get("files", [])]
@@ -241,6 +244,9 @@ def api_filter_files():
     generated = intake.project_rules(names, root)
     keep: list[int] = []
     skipped: dict[str, int] = {}
+    skipped_files: dict[str, list[int]] = {}
+    skipped_folders: dict[str, int] = {}
+    kept_as: dict[str, str] = {}
     for i, (name, size) in enumerate(files):
         parts = intake.parts_of(name)[1 if root else 0:]
         is_zip = bool(parts) and Path(parts[-1]).suffix.lower() in ARCHIVE_EXTS
@@ -252,9 +258,18 @@ def api_filter_files():
             reason = intake.skip_reason(parts, size)
         if reason:
             skipped[reason] = skipped.get(reason, 0) + 1
+            if reason == intake.SKIPPED_DIR:
+                folder = intake.skipped_folder(name, root)
+                skipped_folders[folder] = skipped_folders.get(folder, 0) + 1
+            else:
+                skipped_files.setdefault(reason, []).append(i)
         else:
             keep.append(i)
-    return jsonify({"keep": keep, "skipped": skipped, "max_files": intake.MAX_FILES,
+            kind = "archive" if is_zip else intake.kept_as(parts)
+            if kind:
+                kept_as[str(i)] = kind
+    return jsonify({"keep": keep, "kept_as": kept_as, "skipped": skipped, "skipped_files": skipped_files,
+                    "skipped_folders": skipped_folders, "max_files": intake.MAX_FILES,
                     "max_bytes": app.config["MAX_CONTENT_LENGTH"]})
 
 
