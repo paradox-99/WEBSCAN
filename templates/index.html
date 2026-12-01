@@ -151,12 +151,63 @@
 
   .picked{margin-top:14px;font-size:.84rem;color:var(--ink);display:none;background:var(--panel-2);
           border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px}
-  .picked ul{margin:8px 0 0;list-style:none;color:var(--ink-2);max-height:132px;overflow:auto;
-             font-family:var(--mono);font-size:.76rem;display:grid;gap:2px}
-  .picked li{padding-left:16px;position:relative}
-  .picked li:before{content:'';position:absolute;left:3px;top:.62em;width:5px;height:5px;
-                    border-radius:50%;background:var(--faint)}
-  .picked .hint{margin-top:6px}
+  .picked-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .picked .note{margin-bottom:12px}
+  .picked-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .pcol{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);min-width:0;
+        display:flex;flex-direction:column}
+  .pcol-title{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line-2);
+              font-size:.78rem;font-weight:650;color:var(--ink-2)}
+  .pcol-title svg.i{width:15px;height:15px}
+  .pcol-title.ok svg.i{color:var(--ok)} .pcol-title.out svg.i{color:var(--med)}
+  .pcol-title .n{margin-left:auto;font-size:.7rem;font-weight:650;color:var(--muted);background:var(--panel-3);
+                 padding:1px 8px;border-radius:999px;font-variant-numeric:tabular-nums}
+  .pcol-body{padding:8px 10px;max-height:340px;overflow:auto;flex:1}
+  .pempty{padding:14px 4px;text-align:center}
+
+  .tree{font-family:var(--mono);font-size:.76rem;color:var(--ink-2)}
+  .tree summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:2px 4px;
+                border-radius:5px;color:var(--ink);user-select:none}
+  .tree summary::-webkit-details-marker{display:none}
+  .tree summary:hover,.tf:hover{background:var(--panel-2)}
+  .tree summary:before{content:'';flex:none;width:5px;height:5px;margin:0 2px 0 1px;border-right:1.5px solid var(--muted);
+                       border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+  .tree details[open]>summary:before{transform:rotate(45deg)}
+  .tree svg.i{width:14px;height:14px;color:var(--faint)}
+  .tree summary svg.i{color:var(--acc)}
+  .tree-kids{margin-left:7px;padding-left:9px;border-left:1px solid var(--line)}
+  .tf{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 15px;border-radius:5px;min-width:0}
+  .tf span,.tree summary span:not(.tc){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tf.aux span{color:var(--muted)}
+  .ftag{margin-left:auto;flex:none;font-style:normal;font-family:var(--sans);font-size:.64rem;font-weight:600;
+        padding:0 6px;border-radius:4px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted)}
+  .ftag-lockfile{background:var(--acc-soft);border-color:var(--acc-line);color:var(--acc-ink)}
+  .ftag-checks{background:var(--purple-soft);border-color:var(--purple-line);color:var(--purple)}
+  .tc{margin-left:auto;padding-left:8px;font-family:var(--sans);font-size:.68rem;color:var(--faint);white-space:nowrap}
+
+  .skipgrp{padding:4px 0 8px}
+  .skipgrp+.skipgrp{border-top:1px solid var(--line-2);padding-top:8px}
+  .skipgrp summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:3px 4px;
+                   border-radius:5px;font-size:.8rem;font-weight:600;color:var(--ink);user-select:none}
+  .skipgrp summary::-webkit-details-marker{display:none}
+  .skipgrp summary:hover{background:var(--panel-2)}
+  .skipgrp summary:before{content:'';flex:none;width:5px;height:5px;margin:0 2px 0 1px;border-right:1.5px solid var(--muted);
+                          border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+  .skipgrp[open] summary:before{transform:rotate(45deg)}
+  .skipgrp summary .n{margin-left:auto;font-size:.7rem;font-weight:650;padding:0 7px;border-radius:999px;
+                      background:var(--med-soft);color:var(--med-ink);border:1px solid var(--med-line);
+                      font-variant-numeric:tabular-nums}
+  .skipgrp .why{margin:1px 4px 6px 18px;line-height:1.45}
+  .extchips{display:flex;flex-wrap:wrap;gap:4px;margin:0 4px 6px 18px}
+  .extchips span{font-family:var(--mono);font-size:.68rem;color:var(--muted);background:var(--panel-2);
+                 border:1px solid var(--line);padding:0 6px;border-radius:5px}
+  .extchips b{color:var(--ink-2);font-weight:600}
+  .sklist{list-style:none;margin-left:14px;font-family:var(--mono);font-size:.74rem;color:var(--ink-2)}
+  .sklist li{display:flex;align-items:center;gap:6px;padding:1px 4px;border-radius:5px;min-width:0}
+  .sklist li:hover{background:var(--panel-2)}
+  .sklist li .p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sklist svg.i{width:13px;height:13px;color:var(--faint)}
+  .sklist li.more{color:var(--muted);font-family:var(--sans);font-size:.72rem;padding-left:23px}
 
   .or{display:flex;align-items:center;gap:12px;margin:22px 0 16px;color:var(--faint);
       font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.09em}
@@ -464,7 +515,7 @@
     header .tag{display:none}
     main{padding:0 14px;margin-top:18px}
     .card{padding:18px}
-    .pathrow,.model-row{grid-template-columns:1fr}
+    .pathrow,.model-row,.picked-cols{grid-template-columns:1fr}
     .model-row input[type=number]{width:100%}
     .frow{flex-direction:column;align-items:flex-start;gap:6px}
     .flabel{flex:none}
@@ -835,6 +886,125 @@ $('drop').addEventListener('click', ()=> $('file-input').click());
 let picking = Promise.resolve();   // the filter request still in flight
 let pickSeq = 0;
 
+const ICON = {
+  folder: '<svg class="i" viewBox="0 0 24 24"><path d="M3 7a1 1 0 011-1h5l2 2h9a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V7z"/></svg>',
+  file: '<svg class="i" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8l-5-5z"/><path d="M14 3v5h5"/></svg>',
+  check: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+  skip: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+};
+const pathOf = f => f.webkitRelativePath || f.name;
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+function fmtSize(n){
+  return n < 1048576 ? `${Math.max(1, Math.round(n/1024))} KB` : `${(n/1048576).toFixed(1)} MB`;
+}
+// "app/" when every picked path sits in one top folder, so lists can drop it.
+function commonTop(paths){
+  const tops = new Set(paths.map(p=> p.includes('/') ? p.split('/')[0] : ''));
+  return tops.size === 1 && !tops.has('') ? [...tops][0] + '/' : '';
+}
+
+// ── Files that will be scanned, as a folder tree ──
+// Kept files that the model does not analyse, and what they are read for.
+const KEPT_AS = {
+  lockfile: ['dependencies', 'Lockfile: its packages are checked against known vulnerabilities (OSV)'],
+  checks: ['checks only', 'Not sent to the model; read by the secrets check and, where one applies, a framework rule (e.g. Django templates)'],
+  archive: ['zip', 'Archive: unpacked and filtered by the same rules on upload'],
+};
+function buildTree(entries){
+  const root = {dirs: {}, files: []};
+  for (const [p, kind] of entries){
+    const parts = p.split('/');
+    let node = root;
+    for (const d of parts.slice(0, -1)) node = node.dirs[d] ||= {dirs: {}, files: []};
+    node.files.push({name: parts[parts.length - 1], kind});
+  }
+  (function count(n){
+    n.count = n.files.length + Object.values(n.dirs).reduce((s, d)=> s + count(d), 0);
+    return n.count;
+  })(root);
+  return root;
+}
+function renderTree(node, depth, openAll){
+  const dirs = Object.entries(node.dirs).sort(([a], [b])=> a.localeCompare(b)).map(([name, d])=>{
+    // A folder holding only one folder reads as one line: src/components.
+    while (!d.files.length && Object.keys(d.dirs).length === 1){
+      const [k, v] = Object.entries(d.dirs)[0];
+      name += '/' + k; d = v;
+    }
+    return `<details ${openAll || depth < 2 ? 'open' : ''}><summary>${ICON.folder}<span>${esc(name)}</span>
+      <span class="tc">${d.count.toLocaleString()}</span></summary>
+      <div class="tree-kids">${renderTree(d, depth + 1, openAll)}</div></details>`;
+  }).join('');
+  const files = node.files.slice().sort((a, b)=> a.name.localeCompare(b.name)).map(f=>{
+    const [tag, why] = KEPT_AS[f.kind] || [];
+    return `<div class="tf${tag ? ' aux' : ''}" title="${esc(why || f.name)}">${ICON.file}<span>${esc(f.name)}</span>${
+      tag ? `<em class="ftag ftag-${esc(f.kind)}">${tag}</em>` : ''}</div>`;
+  }).join('');
+  return dirs + files;
+}
+function keptColumn(entries){
+  const body = entries.length
+    ? `<div class="tree">${renderTree(buildTree(entries), 0, entries.length <= 80)}</div>`
+    : '<div class="hint pempty">Nothing to scan.</div>';
+  return `<div class="pcol"><div class="pcol-title ok">${ICON.check}Will be scanned
+    <span class="n">${entries.length.toLocaleString()}</span></div><div class="pcol-body">${body}</div></div>`;
+}
+
+// ── Files left out, grouped by why (reasons come from core/intake.py) ──
+const SKIP_INFO = {
+  'dependency or build folder': ['Dependency & build folders',
+    'Third-party or generated code: node_modules, vendor, dist, build, venv, .git and similar.'],
+  'generated by the framework': ['Framework-generated',
+    'Folders the framework fills itself, such as Django <code>media/</code> or Laravel <code>storage/</code>.'],
+  'minified or type stubs': ['Minified files & type stubs',
+    'Bundled or minified scripts (<code>.min.js</code>, <code>.bundle.js</code>) and <code>.d.ts</code> declarations hold no hand-written logic.'],
+  'too large': ['Too large', 'Over the per-file size limit, so never sent to the model.'],
+  'unsupported': ['Unsupported',
+    'Not code WEBSCAN analyses, a lockfile, or a config file it checks for secrets.'],
+};
+const SKIP_LIST_MAX = 300;
+
+function skippedColumn(body, names, top){
+  const short = p => top && p.startsWith(top) ? p.slice(top.length) : p;
+  const more = n => n > SKIP_LIST_MAX ? `<li class="more">… and ${(n - SKIP_LIST_MAX).toLocaleString()} more</li>` : '';
+  const order = Object.keys(SKIP_INFO);
+  const rank = r => order.includes(r) ? order.indexOf(r) : order.length;
+  const reasons = Object.keys(body.skipped).sort((a, b)=> rank(a) - rank(b));
+  const total = reasons.reduce((s, r)=> s + body.skipped[r], 0);
+
+  const groups = reasons.map(r=>{
+    const [label, why] = SKIP_INFO[r] || [r, ''];
+    let list, chips = '';
+    const folders = r === 'dependency or build folder' ? Object.entries(body.skipped_folders || {}) : [];
+    if (folders.length){
+      folders.sort((a, b)=> b[1] - a[1] || a[0].localeCompare(b[0]));
+      list = folders.slice(0, SKIP_LIST_MAX).map(([d, n])=> `<li title="${esc(d)}/">${ICON.folder}
+        <span class="p">${esc(short(d))}/</span><span class="tc">${plural(n, 'file')}</span></li>`).join('') + more(folders.length);
+    } else {
+      const files = ((body.skipped_files || {})[r] || []).map(i=> names[i]).sort((a, b)=> a.localeCompare(b));
+      if (r === 'unsupported' && files.length > 3){
+        const exts = {};
+        files.forEach(p=>{
+          const base = p.split('/').pop(), dot = base.lastIndexOf('.');
+          const ext = dot > 0 ? base.slice(dot).toLowerCase() : 'no extension';
+          exts[ext] = (exts[ext] || 0) + 1;
+        });
+        chips = `<div class="extchips">${Object.entries(exts).sort((a, b)=> b[1] - a[1]).slice(0, 14)
+          .map(([e, n])=> `<span>${esc(e)} <b>${n}</b></span>`).join('')}</div>`;
+      }
+      list = files.slice(0, SKIP_LIST_MAX).map(p=> `<li title="${esc(p)}">${ICON.file}
+        <span class="p">${esc(short(p))}</span></li>`).join('') + more(files.length);
+    }
+    return `<details class="skipgrp" open><summary><span>${esc(label)}</span>
+      <span class="n">${body.skipped[r].toLocaleString()}</span></summary>
+      ${why ? `<div class="hint why">${why}</div>` : ''}${chips}<ul class="sklist">${list}</ul></details>`;
+  }).join('');
+
+  return `<div class="pcol"><div class="pcol-title out">${ICON.skip}Left out
+    <span class="n">${total.toLocaleString()}</span></div><div class="pcol-body">${
+    groups || '<div class="hint pempty">Nothing left out — every file can be scanned.</div>'}</div></div>`;
+}
+
 async function setPicked(list){
   // The server decides which files are worth uploading (core/intake.py), so a
   // folder and a zip of it are filtered the same way. Only names and sizes go.
@@ -853,26 +1023,25 @@ async function setPicked(list){
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || 'Could not check the files');
     if (seq !== pickSeq) return;               // a newer pick replaced this one
+    const names = all.map(pathOf);
     const keep = body.keep.map(i=>all[i]);
     const bytes = keep.reduce((n,f)=> n + f.size, 0);
-    const skipped = Object.entries(body.skipped)
-      .map(([why,n])=>`${n} ${esc(why)}`).join(' · ');
-    const note = skipped ? `<div class="hint">Left out: ${skipped}</div>` : '';
-    const mb = n => (n/1048576).toFixed(1) + ' MB';
+    const left = Object.values(body.skipped).reduce((a, b)=> a + b, 0);
+    let head;
     if (keep.length > body.max_files || bytes > body.max_bytes){
-      box.innerHTML = `<b>Too large to upload</b> — ${keep.length} files, ${mb(bytes)}
-        (limit ${body.max_files} files, ${mb(body.max_bytes)}).
-        Scan it by path below instead.${note}`;
-      return;
+      head = `<div class="note note-err"><b>Too large to upload</b> — ${keep.length.toLocaleString()} files,
+        ${fmtSize(bytes)} (limit ${body.max_files.toLocaleString()} files, ${fmtSize(body.max_bytes)}).
+        Scan it by path below instead.</div>`;
+    } else if (!keep.length){
+      head = `<div class="note note-warn"><b>No supported files found.</b> See below for why each file was left out.</div>`;
+    } else {
+      picked = keep;
+      head = `<div class="picked-head"><b>${keep.length.toLocaleString()} file${keep.length===1?'':'s'} ready</b>
+        <span class="hint">${fmtSize(bytes)}${left ? ` · ${left.toLocaleString()} left out` : ''}</span></div>`;
     }
-    if (!keep.length){
-      box.innerHTML = `<b>No supported files found.</b>${note}`;
-      return;
-    }
-    picked = keep;
-    const names = keep.slice(0,12).map(f=>`<li>${esc(f.webkitRelativePath || f.name)}</li>`).join('');
-    const more = keep.length>12 ? `<li>… and ${keep.length-12} more</li>` : '';
-    box.innerHTML = `<b>${keep.length} file${keep.length===1?'':'s'} ready</b> (${mb(bytes)})<ul>${names}${more}</ul>${note}`;
+    const kept = body.keep.map(i=> [names[i], (body.kept_as || {})[i]]);
+    box.innerHTML = head + `<div class="picked-cols">${keptColumn(kept)}${
+      skippedColumn(body, names, commonTop(names))}</div>`;
   }catch(err){
     if (seq === pickSeq) box.innerHTML = esc(err.message);
   }
